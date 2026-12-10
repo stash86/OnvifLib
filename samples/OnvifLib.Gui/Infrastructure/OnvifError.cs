@@ -8,29 +8,30 @@ namespace OnvifLib.Gui.Infrastructure;
 /// Turns a WCF/ONVIF exception into one line a person can act on.
 /// </summary>
 /// <remarks>
-/// Deliberately duplicated from OnvifLib.Probe rather than shared: the two samples are meant to
-/// be readable and copyable one at a time, and a third "common" project to hold thirty lines
-/// would make both harder to lift out of the repository.
+/// The GUI supplies task-specific troubleshooting hints. The library handles fault codes
+/// and redaction for diagnostic output shared with the probe.
 /// </remarks>
 public static class OnvifError
 {
   public static string Describe(Exception ex)
+    => ForLog(ex, containsCredentials: false).Summary;
+
+  internal static (string Summary, string Details) ForLog(Exception ex, bool containsCredentials)
+  {
+    var (fault, details) = OnvifErrors.DescribeForDiagnostics(ex, containsCredentials);
+    return (fault ?? DiagnosticUrls.Redact(DescribeNonFault(ex, containsCredentials)), details);
+  }
+
+  private static string DescribeNonFault(Exception ex, bool containsCredentials)
   {
     // WCF wraps aggressively (CommunicationException → WebException → SocketException), so the
     // whole chain is searched for the most specific thing worth reporting.
-    foreach (var e in Chain(ex))
+    for (Exception? e = ex; e is not null; e = e.InnerException)
     {
       switch (e)
       {
         case OperationCanceledException:
           return "cancelled";
-
-        // ONVIF puts the real reason (ter:NotAuthorized, ter:ActionNotSupported, …) in the fault,
-        // not in the exception message, which is a generic "The creator of this fault…".
-        case FaultException fault:
-          var reason = fault.CreateMessageFault().Reason?.ToString() ?? fault.Message;
-          var code = fault.Code?.SubCode?.Name ?? fault.Code?.Name;
-          return code is null ? $"SOAP fault: {reason}" : $"SOAP fault {code}: {reason}";
 
         case MessageSecurityException:
           return "authentication failed — check the user name and password";
@@ -51,25 +52,23 @@ public static class OnvifError
         case SocketException socket:
           return $"network error: {socket.SocketErrorCode}";
 
-        case HttpRequestException http:
-          return http.StatusCode is { } status ? $"HTTP {(int)status} {status}" : $"network error: {http.Message}";
+        case HttpRequestException { StatusCode: { } status }:
+          return $"HTTP {(int)status} {status}";
+
+        case HttpRequestException http when !containsCredentials:
+          return $"network error: {http.Message}";
 
         // The base of the WCF family, so it must come after the specific ones above.
-        case CommunicationException:
+        case CommunicationException when !containsCredentials:
           return $"communication error: {e.Message}";
 
         // The library uses this for "client not initialized" and for refusing a read-modify-write.
-        case InvalidOperationException:
+        case InvalidOperationException when !containsCredentials:
           return e.Message;
       }
     }
 
-    return $"{ex.GetType().Name}: {ex.Message}";
-  }
-
-  private static IEnumerable<Exception> Chain(Exception ex)
-  {
-    for (Exception? e = ex; e != null; e = e.InnerException) yield return e;
+    return containsCredentials ? ex.GetType().Name : $"{ex.GetType().Name}: {ex.Message}";
   }
 
   private static bool LooksLikeAuthFailure(string message) =>

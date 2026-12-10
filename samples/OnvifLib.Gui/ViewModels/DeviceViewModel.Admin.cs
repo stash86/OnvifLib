@@ -110,7 +110,7 @@ public sealed partial class DeviceViewModel
       return;
     var password = EditPassword;
     var level = EditLevel;
-    if (await Runner.RunAsync($"CreateUser [{name}]", () => session.Camera.CreateUserAsync(name, password, level)))
+    if (await Runner.RunAsync($"CreateUser [{name}]", () => session.Camera.CreateUserAsync(name, password, level), containsCredentials: true))
     {
       EditPassword = "";
       await LoadUsersAsync();
@@ -136,7 +136,7 @@ public sealed partial class DeviceViewModel
             : "")))
       return;
     var level = EditLevel;
-    if (await Runner.RunAsync($"SetUser [{name}]", () => session.Camera.SetUserAsync(name, password, level)))
+    if (await Runner.RunAsync($"SetUser [{name}]", () => session.Camera.SetUserAsync(name, password, level), containsCredentials: true))
     {
       EditPassword = "";
       await LoadUsersAsync();

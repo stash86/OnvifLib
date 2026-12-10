@@ -23,6 +23,7 @@ namespace OnvifLib
       Func<SecurityToken>? tokenFactory, IOnvifLogger? logger, MediaCredentialPolicy? mediaCredentials)
       where T : class, IOnvifServiceFactory<T>
     {
+      logger = DiagnosticUrls.ForText(logger);
       foreach (var wsdl in T.GetSupportedWsdls())
       {
         if (services.TryGetValue(wsdl, out var url))

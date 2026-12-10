@@ -12,7 +12,7 @@ if (options is null)
 var logger = new ConsoleLogger(options.Verbose ? LogLevel.Debug : LogLevel.Warning);
 var report = new Report
 {
-  Target = Camera.CreateUrl(options.Ip, options.Port, options.XAddr),
+  Target = OnvifLib.DiagnosticUrls.Redact(Camera.CreateUrl(options.Ip, options.Port, options.XAddr)),
   User = options.User,
   AllowWrites = options.AllowWrites,
 };

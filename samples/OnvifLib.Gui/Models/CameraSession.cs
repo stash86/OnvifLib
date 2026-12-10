@@ -109,7 +109,7 @@ public sealed class CameraSession : IDisposable
     try { return await get(); }
     catch (Exception ex)
     {
-      logger?.Warning($"resolving a service failed: {ex.Message}");
+      logger?.Warning(DiagnosticUrls.Redact($"resolving a service failed: {ex.Message}"));
       return null;
     }
   }

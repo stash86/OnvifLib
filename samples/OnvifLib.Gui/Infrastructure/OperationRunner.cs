@@ -41,6 +41,7 @@ public sealed partial class OperationRunner(UiLogger logger) : ObservableObject
 
   public async Task<(bool Ok, T? Value)> RunAsync<T>(string what, Func<Task<T>> operation)
   {
+    what = DiagnosticUrls.Redact(what);
     Begin(what);
     var stopwatch = Stopwatch.StartNew();
     try
@@ -57,8 +58,11 @@ public sealed partial class OperationRunner(UiLogger logger) : ObservableObject
     finally { End(); }
   }
 
-  public async Task<bool> RunAsync(string what, Func<Task> operation)
+  public Task<bool> RunAsync(string what, Func<Task> operation) => RunAsync(what, operation, containsCredentials: false);
+
+  internal async Task<bool> RunAsync(string what, Func<Task> operation, bool containsCredentials)
   {
+    what = DiagnosticUrls.Redact(what);
     Begin(what);
     var stopwatch = Stopwatch.StartNew();
     try
@@ -69,7 +73,7 @@ public sealed partial class OperationRunner(UiLogger logger) : ObservableObject
     }
     catch (Exception ex)
     {
-      ReportFailure(what, ex);
+      ReportFailure(what, ex, containsCredentials);
       return false;
     }
     finally { End(); }
@@ -78,6 +82,7 @@ public sealed partial class OperationRunner(UiLogger logger) : ObservableObject
   /// <summary>Reports an outcome the caller determined itself, without running anything.</summary>
   public void Report(string message, bool isError = false)
   {
+    message = DiagnosticUrls.Redact(message);
     Status = message;
     StatusIsError = isError;
     Push(message, isError);
@@ -102,9 +107,9 @@ public sealed partial class OperationRunner(UiLogger logger) : ObservableObject
     logger.Info($"✓ {what} ({ms} ms)");
   }
 
-  private void ReportFailure(string what, Exception ex)
+  private void ReportFailure(string what, Exception ex, bool containsCredentials = false)
   {
-    var message = OnvifError.Describe(ex);
+    var (message, details) = OnvifError.ForLog(ex, containsCredentials);
     // Cancellation is an outcome the user asked for, not a fault.
     var cancelled = ex is OperationCanceledException;
     var text = cancelled ? $"{what} — cancelled" : $"{what} — {message}";
@@ -112,7 +117,7 @@ public sealed partial class OperationRunner(UiLogger logger) : ObservableObject
     StatusIsError = !cancelled;
     Push(text, isError: !cancelled);
     if (cancelled) logger.Info($"· {what} cancelled");
-    else logger.Error($"✗ {what}: {message}{Environment.NewLine}{ex}");
+    else logger.Error($"✗ {what}: {message}{Environment.NewLine}{details}");
   }
 
   private void Push(string text, bool isError)

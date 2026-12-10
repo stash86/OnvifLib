@@ -22,7 +22,7 @@ namespace OnvifLib
       _username = username;
       _password = password;
       _profile = profile;
-      _logger = logger;
+      _logger = DiagnosticUrls.ForText(logger);
       _onvifClientFactory = new OnvifClientFactory(logger);
       _tokenFactory = tokenFactory;
     }

@@ -27,7 +27,7 @@ Last updated December 10, 2026.
 | Snapshots (JPEG) | The camera's snapshot URL | Shown in the window. Written to disk only when you click **Save…** on the Snapshot tab and choose a file |
 | Archived recordings (ONVIF Profile G) | The camera or NVR | Search results and replay are streamed and displayed only. **Nothing is downloaded or copied** to your computer |
 | Events and analytics (motion, rules, metadata) | The camera's event and analytics services | Displayed in memory while the app runs. **Not stored** |
-| SOAP log | The app's own requests and the camera's replies | Kept in memory in the Log tab. Written to disk only when you click **Save…** in the Log tab and choose a file |
+| SOAP log | The app's own requests and the camera's replies | The Log tab keeps redacted captures in memory. **Copy all** copies the log to the clipboard. **Save…** writes it to a file you choose |
 | App preferences (theme, video size, ffmpeg path, timeout) | Your choices | Saved to `settings.json` |
 
 ## Camera passwords
@@ -41,6 +41,11 @@ For live video and replay, the app can add the login on the camera host’s stan
 its configured service port. A camera configured with HTTPS needs explicit approval for plain RTSP.
 You can approve a separate scheme, host and port under **Media access…**. If a camera issues a
 stream URL with its own embedded credentials, the player can use those credentials.
+
+SOAP captures remove account passwords and WS-Security credentials before they enter the log.
+HTTP(S) and RTSP(S) addresses in those captures omit embedded credentials, query strings and
+fragments. Logs can still identify cameras, account names and network paths. Older log files
+may contain plaintext passwords from account creation or password changes.
 
 **If you do not tick "Remember password"** (the default), the password exists only in memory and
 is gone when the app closes.

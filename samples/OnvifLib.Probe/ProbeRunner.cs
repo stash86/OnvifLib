@@ -71,6 +71,8 @@ public sealed class ProbeRunner(ProbeOptions options, Report report)
 
   public void Skip(string name, string reason)
   {
+    name = DiagnosticUrls.Redact(name);
+    reason = DiagnosticUrls.Redact(reason);
     report.Steps.Add(new StepResult(_section, name, StepStatus.Skip, 0, reason));
     Con.Write(ConsoleColor.DarkGray, "  [SKIP] ");
     Console.WriteLine($"{Pad(name)}  {reason}");
@@ -92,6 +94,7 @@ public sealed class ProbeRunner(ProbeOptions options, Report report)
 
   private void Record(string name, StepStatus status, long ms, string? message)
   {
+    name = DiagnosticUrls.Redact(name);
     report.Steps.Add(new StepResult(_section, name, status, ms, message));
     var (color, label) = status switch
     {
@@ -105,17 +108,25 @@ public sealed class ProbeRunner(ProbeOptions options, Report report)
 
   private void Fail(string name, long ms, Exception ex)
   {
-    var message = Describe(ex);
+    var (message, details) = ForLog(ex);
     Record(name, StepStatus.Fail, ms, message);
     Con.Line(ConsoleColor.Red, $"{new string(' ', Indent)}{message}");
-    if (options.Verbose) Console.Error.WriteLine(ex.ToString());
+    if (options.Verbose) Console.Error.WriteLine(details);
   }
 
   /// <summary>
   /// Turns a WCF/ONVIF exception into one human line. WCF wraps aggressively, so the whole
   /// inner chain is searched for the most specific thing worth reporting.
   /// </summary>
-  public static string Describe(Exception ex)
+  public static string Describe(Exception ex) => ForLog(ex).Summary;
+
+  private static (string Summary, string Details) ForLog(Exception ex)
+  {
+    var (fault, details) = OnvifErrors.DescribeForDiagnostics(ex);
+    return (fault ?? DiagnosticUrls.Redact(DescribeNonFault(ex)), details);
+  }
+
+  private static string DescribeNonFault(Exception ex)
   {
     foreach (var e in Chain(ex))
     {
@@ -126,13 +137,6 @@ public sealed class ProbeRunner(ProbeOptions options, Report report)
 
         case OperationCanceledException:
           return "cancelled";
-
-        // ONVIF puts the real reason (ter:NotAuthorized, ter:ActionNotSupported, …) in the
-        // fault, not in the exception message, which is a generic "The creator of this fault…".
-        case FaultException fault:
-          var reason = fault.CreateMessageFault().Reason?.ToString() ?? fault.Message;
-          var code = fault.Code?.SubCode?.Name ?? fault.Code?.Name;
-          return code is null ? $"SOAP fault: {reason}" : $"SOAP fault {code}: {reason}";
 
         case MessageSecurityException:
           return $"authentication failed — check user/password ({e.Message})";

@@ -41,7 +41,7 @@ public sealed class UiLogger : IOnvifLogger
     });
 
   /// <summary>
-  /// Applied at ingestion, so filtering Debug out actually removes the cost rather than hiding it.
+  /// Entries below this level are discarded before they enter the log buffer.
   /// </summary>
   public LogLevel MinimumLevel { get; set; } = LogLevel.Info;
 

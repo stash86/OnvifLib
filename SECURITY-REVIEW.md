@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. The fixes are recorded under FIND-001 through FIND-004.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-005.
 
 ## Highest priority findings
 
@@ -32,7 +32,9 @@ At the reviewed commit, the previous frame reader could still publish a larger f
 
 ### FIND-005 Debug SOAP logs can expose plaintext account passwords
 
-Creating a camera user or changing a password places the new password in the SOAP request body. With Debug logging enabled, the inspector records the buffered request. **Save log** exports the entire captured buffer, so sharing a diagnostics file can disclose a working password. Redact credential fields before logging. For URLs, remove embedded credentials and signed query parameters before recording them. [Account creation](Camera.Admin.cs#L26) · [Password changes](Camera.Admin.cs#L47) · [SOAP logging](Behaviour/CustomMessageInspector.cs#L44) · [Log export](samples/OnvifLib.Gui/Views/LogView.axaml.cs#L85)
+**Fixed after the reviewed commit.** The SOAP inspector redacts password fields, WS-Security headers and credentials in URLs before sending a capture to the logger. It strips URL query strings and fragments, and reports SOAP faults by code so a camera cannot echo a submitted password in the fault reason or detail. The GUI's **Copy all** and **Save** actions use the same redacted entries. [SOAP capture tests](tests/OnvifLib.Tests/SoapLogRedactionTests.cs) · [URL tests](tests/OnvifLib.Tests/DiagnosticUrlTests.cs) · [Account error tests](tests/OnvifLib.Tests/AccountOperationLoggingTests.cs)
+
+At the reviewed commit, creating a camera user or changing its password with Debug capture enabled recorded the new password in the log. If you shared a log from an affected build after either operation, rotate the password it contained. [Original SOAP inspector](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/Behaviour/CustomMessageInspector.cs#L44) · [Log export](samples/OnvifLib.Gui/Views/LogView.axaml.cs)
 
 ## Other findings
 

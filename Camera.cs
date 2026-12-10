@@ -271,7 +271,7 @@ public partial class Camera
     _username = username;
     _password = password;
     _port = port;
-    _logger = logger;
+    _logger = DiagnosticUrls.ForText(logger);
 
     _onvifClientFactory = new OnvifClientFactory(logger);
     _bindingProvider = new CustomBindingProvider(timeout, cacheKey: _url);

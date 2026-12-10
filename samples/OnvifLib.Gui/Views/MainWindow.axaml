@@ -21,7 +21,7 @@
 
         <CheckBox IsChecked="{Binding CaptureSoap}" Content="Capture SOAP"
                   VerticalAlignment="Center"
-                  ToolTip.Tip="Passing a logger to Camera.Create is what turns on the SOAP dump, and it cannot be changed afterwards — this takes effect on the next login." />
+                  ToolTip.Tip="Capture redacted SOAP requests and replies on the next login. Select Debug in the Log tab to keep them." />
 
         <CheckBox IsChecked="{Binding AutoPlayLive}" Content="Auto-play live"
                   VerticalAlignment="Center"

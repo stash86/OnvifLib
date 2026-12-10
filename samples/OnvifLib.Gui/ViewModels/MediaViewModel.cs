@@ -248,7 +248,7 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
     catch (Exception ex)
     {
       Runner.Report($"Could not launch {player.ExecutablePath}: {ex.Message}", isError: true);
-      Logger.Error(ex.ToString());
+      Logger.Error(DiagnosticUrls.Redact(ex.ToString()));
     }
   }
 
@@ -320,7 +320,7 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
         if (frame is null) { SnapshotInfo = "GetImage returned null — see the Log tab"; return; }
         ApplyFrame(frame);
       },
-      ex => Logger.Error($"snapshot poll failed: {ex}"));
+      ex => Logger.Error(DiagnosticUrls.Redact($"snapshot poll failed: {ex}")));
   }
 
   private void StopLive()
@@ -348,7 +348,7 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
     catch (Exception ex)
     {
       SnapshotInfo = $"the payload did not decode as an image: {ex.Message}";
-      Logger.Warning($"snapshot decode failed: {ex}");
+      Logger.Warning(DiagnosticUrls.Redact($"snapshot decode failed: {ex}"));
     }
   }
 

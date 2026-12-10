@@ -14,7 +14,7 @@ namespace OnvifLib.Gui.ViewModels;
 public sealed partial class DeviceListViewModel : ObservableObject
 {
   private readonly OperationRunner _runner;
-  private readonly UiLogger _logger;
+  private readonly IOnvifLogger _logger;
   private readonly Func<DeviceEntry, Task<CameraSession?>> _connect;
   private CancellationTokenSource? _probeCancellation;
   private CancellationTokenSource? _thumbsCancellation;
@@ -31,7 +31,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
     Func<DeviceEntry, Task<CameraSession?>> connect)
   {
     _runner = runner;
-    _logger = logger;
+    _logger = DiagnosticUrls.ForText(logger);
     _connect = connect;
   }
 

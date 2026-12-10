@@ -144,7 +144,7 @@ public sealed partial class EventsViewModel(OperationRunner runner, UiLogger log
     if (_subscribed is { } events && IsReceiving)
     {
       try { await events.StopReceivingAsync(); }
-      catch (Exception ex) { Logger.Warning($"stopping the event subscription failed: {ex.Message}"); }
+      catch (Exception ex) { Logger.Warning(DiagnosticUrls.Redact($"stopping the event subscription failed: {ex.Message}")); }
     }
     Unsubscribe();
     IsReceiving = false;

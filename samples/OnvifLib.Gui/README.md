@@ -113,7 +113,7 @@ dotnet run --project samples/OnvifLib.Gui -- --selftest
 | **Profile G** | Sub-tabs: On camera (recordings, jobs, job editor and state, creating recordings and tracks), Search & archive (search + archive player), and Events (events stored with the recordings). |
 | **Device I/O** | Relay outputs and digital inputs. |
 | **Discovery** | WS-Discovery again, plus a brute-force IP sweep for networks where multicast does not reach. Double-click a result to add it to the list. |
-| **Log** | Everything the library logged, optionally including the full SOAP exchange. **The first place to look when anything above fails.** |
+| **Log** | Library diagnostics, optionally including redacted SOAP requests and replies. **The first place to look when anything above fails.** |
 
 ## Video
 
@@ -161,11 +161,11 @@ stream before the next one starts.
 - **"Advertised, but the library could not create a client"** on a tab means the camera lists the
   service and the library still could not talk to it. In practice that is almost always a rejected
   credential — check the Log tab.
-- **Capture SOAP** in the top bar decides whether a logger is handed to `Camera.Create`,
-  which is what switches on the request/response dump. It cannot be changed on a live connection,
-  so it takes effect on the next login. The Log tab's level filter then decides whether those
-  entries are kept, and it applies where they are produced — leaving it above Debug genuinely
-  stops paying for the dumps.
+- **Capture SOAP** in the top bar takes effect on the next login. Set the Log tab's minimum
+  level to **Debug** to keep request and reply captures. Captures remove account passwords,
+  WS-Security credentials, URL user information, query strings and fragments. SOAP faults
+  show the fault code. **Copy all** and **Save** include all retained entries, even when a
+  text filter is active.
 - **Imaging sends only what you tick.** The library treats an omitted value as "leave unchanged"
   and does its own read-modify-write, so re-sending everything is a way to overwrite a setting you
   never meant to touch.

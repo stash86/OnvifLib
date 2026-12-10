@@ -9,7 +9,7 @@
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
       <TextBlock Text="Minimum level" VerticalAlignment="Center" />
       <ComboBox ItemsSource="{Binding Levels}" SelectedItem="{Binding MinimumLevel}" Width="120"
-                ToolTip.Tip="Applied where entries are produced, so leaving this above Debug genuinely stops paying for the SOAP dumps." />
+                ToolTip.Tip="Only entries at this level or higher are kept for display, copying and export." />
       <TextBox Text="{Binding Filter}" Watermark="filter…" Width="260" />
       <ToggleButton IsChecked="{Binding IsPaused}" Content="Pause" />
       <Button Content="Clear" Command="{Binding ClearCommand}" />

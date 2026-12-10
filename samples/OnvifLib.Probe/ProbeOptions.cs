@@ -223,7 +223,7 @@ public sealed class ProbeOptions
       --scan-ports <a,b,...>       ports to try when scanning (default 80,8000,8080,2020)
 
     OUTPUT
-      --verbose            full stack traces and the SOAP request/response dump on stderr
+      --verbose            show stack traces and redacted SOAP request/reply diagnostics
       --json <path>        write the machine-readable run report
       --save-snapshot <dir>  save fetched snapshots into <dir>
       --events-seconds <n> how long to listen for events (default 20; 0 skips the wait)

@@ -101,8 +101,9 @@ metadata/analytics `Attach` / `Detach` pair. Those belong in the GUI, behind a c
 - **stderr** carries the library's own log. A logger is always passed to `Camera.Create`, because
   several library methods swallow their exception and only log it — `MediaService.GetImage()`
   returns `null`, and so does `Camera.GetServicesAsync()` — so without one those failures have no
-  explanation anywhere. `--verbose` lowers the level to Debug, which also turns on the full SOAP
-  request/response dump.
+  explanation anywhere. `--verbose` includes redacted SOAP requests and replies. The captures
+  remove credentials and URL query strings, and summarize SOAP faults by code. The stream and
+  replay addresses printed as command results can still grant access to media.
 - `--json report.json` writes the same run in a machine-readable shape, so two runs can be
   diffed: the same camera before and after a firmware update, or two different models.
 - `--save-snapshot <dir>` writes any snapshot it fetched.

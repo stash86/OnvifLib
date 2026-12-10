@@ -32,8 +32,7 @@ public sealed partial class LogViewModel : TabViewModelBase
   public IReadOnlyList<LogLevel> Levels { get; } = [LogLevel.Debug, LogLevel.Info, LogLevel.Warning, LogLevel.Error];
 
   /// <summary>
-  /// Applied at ingestion inside the logger, so lowering it below Debug genuinely stops paying
-  /// for the SOAP dumps rather than collecting and hiding them.
+  /// The logger drops new entries below this level before they reach the Log tab.
   /// </summary>
   [ObservableProperty] private LogLevel _minimumLevel = LogLevel.Info;
 
