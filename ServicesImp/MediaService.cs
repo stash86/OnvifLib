@@ -247,8 +247,11 @@ namespace OnvifLib
       Func<SecurityToken>? tokenFactory = null,
       IOnvifLogger? logger = null) : base(url, binding, username, password, profile, tokenFactory, logger)
     {
+      CredentialPolicy = new MediaCredentialPolicy(url);
     }
 
+    /// <summary>Controls which snapshot destinations may authenticate with this camera's credentials.</summary>
+    public MediaCredentialPolicy CredentialPolicy { get; internal set; }
 
     public static string[] GetSupportedWsdls()
     {
@@ -276,35 +279,83 @@ namespace OnvifLib
       return instance;
     }
 
-    // One pooled HttpClient per credential pair. Recreating it per snapshot leaked sockets
-    // (each disposed client left connections in TIME_WAIT); these are reused for the app lifetime.
-    private static readonly ConcurrentDictionary<(string User, string Password), HttpClient> _imageClients = new();
+    // Authenticated sessions may have cookies as well as a password. Keep their connection
+    // pools and cookie jars specific to both the login and the exact HTTP origin.
+    private static readonly ConcurrentDictionary<(string Scheme, string Host, int Port, string User, string Password), HttpClient> _imageClients = new();
+    private static readonly HttpClient _anonymousImageClient = new(CreateImageHandler(null));
 
-    private static HttpClient GetImageClient(string username, string password)
-      => _imageClients.GetOrAdd((username, password), static key => new HttpClient(new SocketsHttpHandler
-      {
-        PreAuthenticate = true,
-        Credentials = new NetworkCredential(key.User, key.Password),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-      }));
-
-    public static async Task<ImageResult> DownloadImageAsync(string url, string username, string password, IOnvifLogger? logger = null)
+    internal static SocketsHttpHandler CreateImageHandler(NetworkCredential? credentials) => new()
     {
-      var client = GetImageClient(username, password);
+      AllowAutoRedirect = false,
+      UseCookies = credentials is not null,
+      PreAuthenticate = credentials is not null,
+      Credentials = credentials,
+      PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    };
 
-      var response = await client.GetAsync(url);
-      if (!response.IsSuccessStatusCode)
+    /// <summary>Fetches an explicitly selected HTTP(S) URL. Only its original origin may use the supplied credentials.</summary>
+    public static Task<ImageResult> DownloadImageAsync(string url, string username, string password, IOnvifLogger? logger = null)
+      => FetchImageAsync(url, username, password, null, logger);
+
+    /// <summary>Fetches a camera-supplied snapshot. Origins outside the caller's policy are contacted anonymously.</summary>
+    public static Task<ImageResult> DownloadImageAsync(
+      string url, string username, string password, MediaCredentialPolicy credentialPolicy, IOnvifLogger? logger)
+      => FetchImageAsync(url, username, password, credentialPolicy ?? throw new ArgumentNullException(nameof(credentialPolicy)), logger);
+
+    private static async Task<ImageResult> FetchImageAsync(
+      string url, string username, string password, MediaCredentialPolicy? policy, IOnvifLogger? logger)
+    {
+      if (!Uri.TryCreate(url, UriKind.Absolute, out var destination) || destination.Scheme is not ("http" or "https"))
+        throw new HttpRequestException("The snapshot URL must be an absolute HTTP or HTTPS address.");
+      policy ??= new MediaCredentialPolicy(destination.OriginalString);
+
+      HttpClient AuthenticatedClient(Uri uri) => _imageClients.GetOrAdd(
+        (uri.Scheme, uri.IdnHost, uri.Port, username, password),
+        static key => new HttpClient(CreateImageHandler(new NetworkCredential(key.User, key.Password))));
+      return await ReadSnapshotAsync(destination, policy, AuthenticatedClient, _anonymousImageClient, logger);
+    }
+
+    internal static async Task<ImageResult> ReadSnapshotAsync(Uri destination, MediaCredentialPolicy policy,
+      Func<Uri, HttpClient> authenticatedClient, HttpClient anonymousClient, IOnvifLogger? logger)
+    {
+      // Cover redirects and body reads with the same overall timeout as a single HttpClient GET.
+      using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(100));
+      for (var redirects = 0; ; redirects++)
       {
-        var body = await response.Content.ReadAsStringAsync();
-        logger?.Error($"ONVIF snapshot download failed: HTTP {(int)response.StatusCode} {response.ReasonPhrase} for {url}. Body: {body}");
+        var authorized = policy.AllowsSnapshot(destination);
+        if (destination.UserInfo.Length > 0)
+        {
+          // UriBuilder(Uri) can discard an IPv6 scope ID. Keep the authorized interface.
+          destination = new UriBuilder(destination) { Host = destination.IdnHost, UserName = "", Password = "" }.Uri;
+        }
+        var client = authorized ? authenticatedClient(destination) : anonymousClient;
+        using var response = await client.GetAsync(destination, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        if (response.StatusCode is HttpStatusCode.MultipleChoices or HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+            or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect
+            && response.Headers.Location is { } location)
+        {
+          if (redirects >= 50)
+            throw new HttpRequestException("The snapshot download exceeded the redirect limit.");
+          if (!Uri.TryCreate(destination, location, out var next) || next.Scheme is not ("http" or "https"))
+            throw new HttpRequestException("The snapshot redirected to an invalid or unsupported address.");
+          if (destination.Scheme == "https" && next.Scheme == "http")
+            throw new HttpRequestException("The snapshot redirected from HTTPS to HTTP.");
+          destination = next;
+          continue;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+          // A camera may place a token in the URL, reason phrase or response body.
+          var origin = destination.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+          var message = $"ONVIF snapshot download from {origin} failed with HTTP {(int)response.StatusCode}.";
+          logger?.Error(message);
+          throw new HttpRequestException(message, null, response.StatusCode);
+        }
+        var mime = response.Content.Headers.ContentType?.MediaType;
+        var data = await response.Content.ReadAsByteArrayAsync(timeout.Token);
+        return new ImageResult { Data = data, Extension = GetExtensionFromMime(mime), MimeType = mime };
       }
-      response.EnsureSuccessStatusCode();
-
-      var mime = response.Content.Headers.ContentType?.MediaType;
-
-      var data = await response.Content.ReadAsByteArrayAsync();
-      return new ImageResult()
-      { Data = data, Extension = GetExtensionFromMime(mime), MimeType = mime};
     }
     public async Task<ImageResult?> GetImage()
     {
@@ -314,11 +365,11 @@ namespace OnvifLib
         if (string.IsNullOrEmpty(snapshotUri))
           return null;
 
-        return await DownloadImageAsync(snapshotUri, _username, _password, _logger);
+        return await DownloadImageAsync(snapshotUri, _username, _password, CredentialPolicy, null);
       }
       catch (Exception ex)
       {
-        _logger?.Error($"ONVIF GetImage failed for {_url}: {OnvifErrors.Describe(ex)}");
+        _logger?.Error($"ONVIF GetImage failed: {OnvifErrors.Describe(ex)}");
         return null;
       }
     }

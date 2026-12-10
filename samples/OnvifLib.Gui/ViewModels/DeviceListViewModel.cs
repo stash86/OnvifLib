@@ -53,6 +53,9 @@ public sealed partial class DeviceListViewModel : ObservableObject
   [ObservableProperty] private string _password = "";
   [ObservableProperty] private bool _rememberPassword;
   [ObservableProperty] private string? _xaddr;
+  [ObservableProperty] private string _mediaOriginsText = "";
+  [ObservableProperty] private string _mediaOriginsStatus = "";
+  internal Func<string?>? SaveMediaOrigins { get; set; }
   [ObservableProperty] private bool _revealPassword;
   [ObservableProperty] private bool _isDiscovering;
   [ObservableProperty] private string _listStatus = "no devices yet — Discover or Add";
@@ -76,6 +79,8 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
   partial void OnSelectedChanged(DeviceEntry? value)
   {
+    MediaOriginsText = value is null ? "" : string.Join(Environment.NewLine, value.ApprovedMediaOrigins);
+    MediaOriginsStatus = "";
     if (value is not null)
     {
       DisplayName = value.DisplayName;
@@ -141,7 +146,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
     {
       // A saved service may use a gateway. Discovery may refresh its path only within that origin.
       if (xaddr is { Length: > 0 } && (user is not null || password is not null || HasServiceOrigin(existing, xaddr)))
-        existing.Xaddr = xaddr;
+        SetDeviceAddress(existing, ip, port, xaddr);
       if (name is { Length: > 0 }) existing.DisplayName = name;
       if (user is { Length: > 0 }) existing.User = user;
       if (password is { Length: > 0 } && string.IsNullOrEmpty(existing.Password)) existing.Password = password;
@@ -165,10 +170,16 @@ public sealed partial class DeviceListViewModel : ObservableObject
     return entry;
   }
 
-  private static bool HasServiceOrigin(DeviceEntry device, string url) =>
-    Uri.TryCreate(Camera.CreateUrl(device.Ip, device.Port, device.Xaddr), UriKind.Absolute, out var current)
-    && Uri.TryCreate(url, UriKind.Absolute, out var candidate)
-    && Uri.Compare(current, candidate, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0;
+  private static bool HasServiceOrigin(DeviceEntry device, string url)
+  {
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var candidate)) return false;
+    try
+    {
+      // A fresh policy accepts only the configured HTTP(S) origin, including any IPv6 interface scope.
+      return new MediaCredentialPolicy(Camera.CreateUrl(device.Ip, device.Port, device.Xaddr)).AllowsSnapshot(candidate);
+    }
+    catch (ArgumentException) { return false; }
+  }
 
   internal void UseScannedCamera(ScannedCamera scan)
   {
@@ -217,6 +228,28 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
   private bool CanApply() => Selected is not null;
 
+  [RelayCommand]
+  private void ApplyMediaOrigins()
+  {
+    if (Selected is not { } device) return;
+    if (!device.CanEditMediaAccess)
+    {
+      MediaOriginsStatus = "Disconnect this camera before changing its media access.";
+      return;
+    }
+
+    var origins = MediaOriginsText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    try { CameraSession.CreateMediaCredentials(Camera.CreateUrl(device.Ip, device.Port, device.Xaddr), origins); }
+    catch (FormatException ex) { MediaOriginsStatus = ex.Message; return; }
+    catch (ArgumentException) { MediaOriginsStatus = "Apply a valid camera address before changing its media access."; return; }
+
+    device.ApprovedMediaOrigins = origins;
+    MediaOriginsText = string.Join(Environment.NewLine, origins);
+    MediaOriginsStatus = SaveMediaOrigins?.Invoke() is null
+      ? "Media access updated for this camera."
+      : "Media access changed for this session. Saving settings failed. See the Log tab.";
+  }
+
   [RelayCommand(CanExecute = nameof(CanConnect))]
   private async Task ConnectAsync()
   {
@@ -253,6 +286,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
   private async Task ConnectCoreAsync(DeviceEntry device)
   {
+    var generation = ++device.ConnectionGeneration;
     device.WantConnected = true;
     device.State = DeviceConnectionState.Connecting;
     device.ErrorText = "";
@@ -266,6 +300,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
     }
     catch (Exception ex)
     {
+      if (generation != device.ConnectionGeneration) return;
       if (!device.EverConnected) device.WantConnected = false;
       device.State = DeviceConnectionState.Error;
       device.ErrorText = ex.Message;
@@ -275,21 +310,18 @@ public sealed partial class DeviceListViewModel : ObservableObject
       return;
     }
 
+    // A disconnect may have revoked approvals and started a new session while this one was opening.
+    if (generation != device.ConnectionGeneration || !device.WantConnected)
+    {
+      session?.Dispose();
+      return;
+    }
+
     if (session is null)
     {
       if (!device.EverConnected) device.WantConnected = false;
       device.State = DeviceConnectionState.Error;
       if (string.IsNullOrEmpty(device.ErrorText)) device.ErrorText = "connection failed";
-      ConnectCommand.NotifyCanExecuteChanged();
-      DisconnectSelectedCommand.NotifyCanExecuteChanged();
-      return;
-    }
-
-    if (!device.WantConnected)
-    {
-      try { session.Dispose(); }
-      catch (Exception ex) { _logger.Warning($"discarding cancelled connect {device.AddressText}: {ex.Message}"); }
-      device.State = DeviceConnectionState.Disconnected;
       ConnectCommand.NotifyCanExecuteChanged();
       DisconnectSelectedCommand.NotifyCanExecuteChanged();
       return;
@@ -320,6 +352,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
   public async Task DisconnectAsync(DeviceEntry device)
   {
+    device.ConnectionGeneration++;
     var session = device.Session;
     device.Session = null;
     if (!device.WantConnected) device.State = DeviceConnectionState.Disconnected;
@@ -397,12 +430,10 @@ public sealed partial class DeviceListViewModel : ObservableObject
   public void ApplyFieldsToSelected()
   {
     if (Selected is not { } device) return;
-    device.Ip = Ip.Trim();
-    device.Port = Port;
+    SetDeviceAddress(device, Ip.Trim(), Port, BlankToNull(Xaddr));
     device.User = User;
     device.Password = Password;
     device.RememberPassword = RememberPassword;
-    device.Xaddr = BlankToNull(Xaddr);
 
     var name = DisplayName.Trim();
     device.DisplayName = name.Length == 0 || LooksLikeAddress(name)
@@ -411,10 +442,28 @@ public sealed partial class DeviceListViewModel : ObservableObject
     DisplayName = device.DisplayName;
   }
 
+  private void SetDeviceAddress(DeviceEntry device, string ip, int port, string? xaddr)
+  {
+    if (device.Ip != ip || device.Port != port
+        || (device.Xaddr != xaddr && !HasServiceOrigin(device, Camera.CreateUrl(ip, port, xaddr))))
+    {
+      device.ApprovedMediaOrigins = [];
+      if (ReferenceEquals(device, Selected))
+      {
+        MediaOriginsText = "";
+        MediaOriginsStatus = "";
+      }
+    }
+    device.Ip = ip;
+    device.Port = port;
+    device.Xaddr = xaddr;
+  }
+
   private static bool MatchesLiveSession(DeviceEntry device) =>
     device.Session is { Camera: var camera }
     && camera.Ip == device.Ip
     && camera.Port == device.Port
+    && camera.Url == Camera.CreateUrl(device.Ip, device.Port, device.Xaddr)
     && camera.User == device.User
     && camera.Password == device.Password;
 

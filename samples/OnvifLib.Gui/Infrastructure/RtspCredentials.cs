@@ -7,38 +7,58 @@ namespace OnvifLib.Gui.Infrastructure;
 /// </summary>
 public static class RtspCredentials
 {
-  public static string Inject(string uri, string user, string password)
+  /// <summary>Uses credentials supplied by a caller for its explicitly chosen RTSP(S) destination.</summary>
+  public static string Inject(string uri, string user, string password) =>
+    string.IsNullOrWhiteSpace(uri) || string.IsNullOrEmpty(user) ? uri : Inject(uri, user, password, null);
+
+  internal static string ForCamera(string uri, Camera? camera) =>
+    Inject(uri, camera?.User ?? "", camera?.Password ?? "", camera?.MediaCredentials);
+
+  internal static string Inject(string uri, string user, string password, MediaCredentialPolicy? policy)
   {
-    if (string.IsNullOrEmpty(user) || string.IsNullOrWhiteSpace(uri)) return uri;
+    const string invalid = "A stream requires an absolute RTSP or RTSPS URL with a valid host and port.";
+    if (string.IsNullOrWhiteSpace(uri) || uri.Contains('\\') || uri.Any(c => char.IsControl(c) || char.IsWhiteSpace(c))
+        || !Uri.TryCreate(uri, UriKind.Absolute, out var destination) || destination.Scheme is not ("rtsp" or "rtsps")
+        || !uri.StartsWith(destination.Scheme + "://", StringComparison.OrdinalIgnoreCase)
+        || destination.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6)
+        || destination.Port == 0)
+      throw new UriFormatException(invalid);
 
-    try
+    int authorityStart = destination.Scheme.Length + 3;
+    int resourceStart = uri.IndexOfAny(['/', '?', '#'], authorityStart);
+    var authority = uri[authorityStart..(resourceStart < 0 ? uri.Length : resourceStart)];
+    int at = authority.LastIndexOf('@');
+    // System.Uri can turn an empty or zero RTSP port into an omitted port.
+    bool hasPort = authority.LastIndexOf(':') > Math.Max(at, authority.LastIndexOf(']'));
+    if (authority.IndexOf('@') != at || (hasPort && destination.Port < 0))
+      throw new UriFormatException(invalid);
+
+    // Give the player the exact authority that was checked. In particular, keep the IPv6
+    // scope from IdnHost, which UriBuilder and AbsoluteUri can discard.
+    var host = destination.IdnHost;
+    if (destination.HostNameType == UriHostNameType.IPv6)
     {
-      var builder = new UriBuilder(uri);
-
-      // Some firmwares already embed credentials. Overwriting them would replace a working pair
-      // with whatever happens to be in the connection bar.
-      if (!string.IsNullOrEmpty(builder.UserName)) return uri;
-
-      // UriBuilder does NOT percent-encode the user info it is given. Without this, a password
-      // containing '@' silently truncates the host — 'p@ss' turns rtsp://cam/live into a request
-      // for host 'ss' — and ':' or '/' corrupt it in other ways. This is the single most likely
-      // source of "works on my camera, not on the customer's".
-      builder.UserName = Uri.EscapeDataString(user);
-      builder.Password = Uri.EscapeDataString(password);
-
-      // rtsp:// has no registered default port, so UriBuilder treats it generically: an explicit
-      // :554 survives and an absent port stays absent.
-      return builder.Uri.ToString();
+      int zone = host.IndexOf('%');
+      if (zone >= 0 && host[(zone + 1)..].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '.' or '_' or '~' or '%')))
+        throw new UriFormatException(invalid);
+      host = $"[{host}]";
     }
-    catch (UriFormatException)
+
+    var userInfo = destination.UserInfo;
+    if (userInfo.Length == 0 && !string.IsNullOrEmpty(user) && (policy is null || policy.AllowsStream(destination)))
     {
-      // Malformed device URIs do exist. Splice by hand rather than refusing to play.
-      var separator = uri.IndexOf("://", StringComparison.Ordinal);
-      if (separator < 0) return uri;
-      var scheme = uri[..(separator + 3)];
-      var rest = uri[(separator + 3)..];
-      return $"{scheme}{Uri.EscapeDataString(user)}:{Uri.EscapeDataString(password)}@{rest}";
+      userInfo = Uri.EscapeDataString(user);
+      if (!string.IsNullOrEmpty(password)) userInfo += ":" + Uri.EscapeDataString(password);
     }
+
+    var login = userInfo.Length == 0 ? "" : userInfo + "@";
+    var port = destination.Port < 0 ? "" : ":" + destination.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    // Keep the resource as issued. Normalizing path segments or escapes can invalidate a signed URL.
+    var resource = resourceStart < 0 ? "/" : uri[resourceStart..];
+    for (int escape = resource.IndexOf('%'); escape >= 0; escape = resource.IndexOf('%', escape + 3))
+      if (!Uri.IsHexEncoding(resource, escape)) throw new UriFormatException(invalid);
+    if (resource[0] != '/') resource = "/" + resource;
+    return $"{destination.Scheme}://{login}{host}{port}{resource}";
   }
 
   /// <summary>The same URI with the password blanked, for anything shown on screen or logged.</summary>

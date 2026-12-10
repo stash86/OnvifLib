@@ -71,15 +71,31 @@ public sealed class AppSettings
   }
 
   /// <summary>Returns the failure rather than throwing: losing settings must not lose a session.</summary>
-  public string? Save()
+  public string? Save() => Save(Path);
+
+  internal string? Save(string destination)
   {
     try
     {
-      var directory = System.IO.Path.GetDirectoryName(Path);
-      if (directory is not null) Directory.CreateDirectory(directory);
-
-      var toWrite = ForDisk();
-      File.WriteAllText(Path, JsonSerializer.Serialize(toWrite, new JsonSerializerOptions { WriteIndented = true }));
+      var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(destination))!;
+      Directory.CreateDirectory(directory);
+      var json = JsonSerializer.Serialize(ForDisk(), new JsonSerializerOptions { WriteIndented = true });
+      var temporary = System.IO.Path.Combine(directory, System.IO.Path.GetRandomFileName());
+      var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+      if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+      var stream = new FileStream(temporary, options);
+      try
+      {
+        using (stream)
+        using (var writer = new StreamWriter(stream))
+          writer.Write(json);
+        if (File.Exists(destination)) File.Replace(temporary, destination, null);
+        else File.Move(temporary, destination);
+      }
+      finally
+      {
+        File.Delete(temporary);
+      }
       return null;
     }
     catch (Exception ex)
@@ -130,6 +146,7 @@ public sealed class AppSettings
       Ip = d.Ip,
       Port = d.Port,
       Xaddr = d.Xaddr,
+      ApprovedMediaOrigins = d.ApprovedMediaOrigins,
       User = d.User,
       DisplayName = d.DisplayName,
       RememberPassword = d.RememberPassword,

@@ -38,6 +38,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Video.RefreshFfmpegStatus();
 
     Devices = new DeviceListViewModel(Runner, _logger, ConnectDeviceAsync);
+    Devices.SaveMediaOrigins = WriteSettings;
 
     Discovery = new DiscoveryViewModel(Runner, _logger, Devices) { Shell = this };
     Device = new DeviceViewModel(Runner, _logger, _dialogs);
@@ -167,6 +168,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
   public void SaveSettings()
   {
     Devices.ApplyFieldsToSelected();
+    WriteSettings();
+  }
+
+  private string? WriteSettings()
+  {
     var failure = new AppSettings
     {
       Ip = Devices.Ip,
@@ -186,12 +192,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }.Save();
 
     if (failure is not null) _logger.Warning($"could not save {AppSettings.Path}: {failure}");
+    return failure;
   }
 
   private async Task<CameraSession?> ConnectDeviceAsync(DeviceEntry device)
   {
+    // Capture the login and its allowed destinations together, before the operation moves to a worker.
+    var target = (device.Ip, device.Port, device.User, device.Password, device.Xaddr, device.ApprovedMediaOrigins);
+    var timeout = TimeoutSeconds;
+    var logger = CaptureSoap ? _logger : null;
     var (ok, session) = await Runner.RunAsync($"Connect {device.AddressText}", () => CameraSession.ConnectAsync(
-      device.Ip, device.Port, device.User, device.Password, TimeoutSeconds, CaptureSoap ? _logger : null, device.Xaddr));
+      target.Ip, target.Port, target.User, target.Password, timeout, logger, target.Xaddr, target.ApprovedMediaOrigins));
 
     if (!ok || session is null) return null;
     SaveSettings();
@@ -228,15 +239,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Session = session;
     OnPropertyChanged(nameof(ConnectionText));
     await ActivateVisibleTabAsync();
+    if (generation != _bindGeneration) return;
 
-    if (session?.Media is { } media)
+    if (session is { Media: { } media })
     {
       var profiles = media.GetProfiles();
       Video.SetProfiles(profiles);
       Video.ResolveUri = async token =>
       {
         var uri = await media.GetStreamUri(token);
-        return session is null ? uri : RtspCredentials.Inject(uri, session.Camera.User, session.Camera.Password);
+        return generation == _bindGeneration && !string.IsNullOrWhiteSpace(uri)
+          ? RtspCredentials.ForCamera(uri, session.Camera) : null;
       };
 
       if (AutoPlayLive) await Video.PlaySelectedAsync();

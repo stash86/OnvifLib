@@ -50,7 +50,7 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   public IReadOnlyList<string> Transports { get; } = ["RTSP", "HTTP", "TCP", "UDP"];
   [ObservableProperty] private string _transport = "RTSP";
 
-  /// <summary>Set by the shell so playback can reuse the Media tab's player and credentials.</summary>
+  /// <summary>The Media tab associated with this recording view.</summary>
   public MediaViewModel? Media { get; set; }
 
   /// <summary>Archive-only player. Live video stays on the Live/Media/PTZ tabs.</summary>
@@ -284,14 +284,14 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   [RelayCommand]
   private async Task PlayReplayAsync()
   {
-    if (Session?.Replay is not { } replay) return;
+    if (Session is not { Replay: { } replay } session) return;
     if (RecordingTokenForReplay is not { } token)
     {
       Runner.Report("Select a recording from Search results or the list on the left first", isError: true);
       return;
     }
 
-    if (Video is null)
+    if (Video is not { } video)
     {
       Runner.Report("In-window player is not available", isError: true);
       return;
@@ -300,12 +300,16 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
     var label = ReplayLabel;
     // Always fetched fresh. Replay URIs are frequently single-use, so there is deliberately no
     // path in this app that plays a cached one.
-    var (ok, uri) = await Runner.RunAsync($"GetReplayUri [{label}]", () => replay.GetReplayUriAsync(token, Transport));
-    if (!ok || uri is not { Length: > 0 }) return;
+    var transport = Transport;
+    var (ok, uri) = await Runner.RunAsync($"GetReplayUri [{label}]", async () =>
+    {
+      var reported = await replay.GetReplayUriAsync(token, transport);
+      return RtspCredentials.ForCamera(reported, session.Camera);
+    });
+    if (!ok || uri is null || !ReferenceEquals(session, Session)) return;
 
-    var withCredentials = Media?.WithCredentials(uri) ?? uri;
-    ReplayUri = RtspCredentials.Mask(withCredentials);
-    await Video.PlayUriAsync(withCredentials);
+    ReplayUri = RtspCredentials.Mask(uri);
+    await video.PlayUriAsync(uri);
   }
 
   private string? RecordingTokenForReplay =>

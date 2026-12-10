@@ -15,9 +15,8 @@ public partial class MediaView : UserControl
   private async void OnCopyStreamUri(object? sender, RoutedEventArgs e)
   {
     if (DataContext is not MediaViewModel vm || vm.StreamUri.Length == 0) return;
-    if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
-      // The real URI, credentials and all — copying a masked one would be useless.
-      await clipboard.SetTextAsync(vm.WithCredentials(vm.StreamUri));
+    if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard && vm.WithCredentials(vm.StreamUri) is { Length: > 0 } uri)
+      await clipboard.SetTextAsync(uri);
   }
 
   private async void OnSaveSnapshot(object? sender, RoutedEventArgs e)

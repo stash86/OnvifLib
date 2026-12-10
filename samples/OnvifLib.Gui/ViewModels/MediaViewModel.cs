@@ -195,14 +195,14 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
   [RelayCommand]
   private async Task GetStreamUriAsync()
   {
-    if (Session?.Media is not { } media || SelectedProfile is not { } profile) return;
+    if (Session is not { Media: { } media } session || SelectedProfile is not { } profile) return;
 
     var (ok, uri) = await Runner.RunAsync($"GetStreamUri [{ProfileLabel(profile)}]", () => media.GetStreamUri(profile.Token));
-    if (!ok || uri is null) return;
+    if (!ok || uri is null || !ReferenceEquals(session, Session) || !ReferenceEquals(profile, SelectedProfile)) return;
 
-    StreamUri = uri;
-    // Shown with the password blanked; the copy and play paths use the real one.
-    MaskedStreamUri = RtspCredentials.Mask(WithCredentials(uri));
+    var prepared = WithCredentials(uri);
+    StreamUri = prepared.Length == 0 ? "" : uri;
+    MaskedStreamUri = RtspCredentials.Mask(prepared);
   }
 
   [RelayCommand]
@@ -216,7 +216,8 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
   {
     if (Video is { } video)
     {
-      _ = video.PlayUriAsync(WithCredentials(uri));
+      var prepared = WithCredentials(uri);
+      if (prepared.Length != 0) _ = video.PlayUriAsync(prepared);
       return;
     }
 
@@ -235,14 +236,14 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
     }
 
     var full = WithCredentials(uri);
+    if (full.Length == 0) return;
     try
     {
       ExternalPlayer.Launch(player, full,
         // Arrives from a timer thread a few seconds later, so it is marshalled back.
         message => Avalonia.Threading.Dispatcher.UIThread.Post(() => Runner.Report(message, isError: true)));
 
-      // Never the real URI: the log is saved and shared.
-      Runner.Report($"Launched {player.Name} with {RtspCredentials.Mask(full)}");
+      Runner.Report($"Launched {player.Name}");
     }
     catch (Exception ex)
     {
@@ -258,9 +259,19 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
     return SelectedPlayer ?? Players.FirstOrDefault();
   }
 
-  /// <summary>The URI a player can actually open — the library never puts credentials in one.</summary>
-  public string WithCredentials(string uri) =>
-    Session is { } session ? RtspCredentials.Inject(uri, session.Camera.User, session.Camera.Password) : uri;
+  /// <summary>Prepares the stream for playback or copying. Reports invalid URLs and returns an empty string.</summary>
+  public string WithCredentials(string uri)
+  {
+    try
+    {
+      return RtspCredentials.ForCamera(uri, Session?.Camera);
+    }
+    catch (UriFormatException ex)
+    {
+      Runner.Report(ex.Message, isError: true);
+      return "";
+    }
+  }
 
   // ── commands: snapshot ─────────────────────────────────────────────────────────
 
@@ -290,8 +301,8 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
     if (Session is not { } session || ManualSnapshotUrl is not { Length: > 0 } url) return;
 
     var (ok, image) = await Runner.RunAsync("DownloadImage",
-      () => MediaService.DownloadImageAsync(url, session.Camera.User, session.Camera.Password, Logger));
-    if (ok && image is not null) ApplyFrame(image);
+      () => MediaService.DownloadImageAsync(url, session.Camera.User, session.Camera.Password, session.Camera.MediaCredentials, Logger));
+    if (ok && image is not null && ReferenceEquals(session, Session)) ApplyFrame(image);
   }
 
   [RelayCommand]

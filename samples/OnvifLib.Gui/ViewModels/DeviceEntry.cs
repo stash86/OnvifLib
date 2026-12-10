@@ -25,12 +25,14 @@ public sealed partial class DeviceEntry : ObservableObject
   [NotifyPropertyChangedFor(nameof(Key))]
   private int _port = 80;
   [ObservableProperty] private string? _xaddr;
+  internal string[] ApprovedMediaOrigins { get; set; } = [];
   [ObservableProperty] private string _user = "admin";
   [ObservableProperty] private string _password = "";
   [ObservableProperty] private bool _rememberPassword;
 
   [ObservableProperty]
   [NotifyPropertyChangedFor(nameof(StateText))]
+  [NotifyPropertyChangedFor(nameof(CanEditMediaAccess))]
   private DeviceConnectionState _state;
 
   [ObservableProperty]
@@ -42,10 +44,14 @@ public sealed partial class DeviceEntry : ObservableObject
   /// True after a successful Login until the user hits Disconnect/Remove. The watchdog reconnects
   /// only while this is set, so an intentional drop is not fought.
   /// </summary>
-  public bool WantConnected { get; set; }
+  [ObservableProperty]
+  [NotifyPropertyChangedFor(nameof(CanEditMediaAccess))]
+  private bool _wantConnected;
 
   /// <summary>True once a session was established; failed first logins do not start the reconnect loop.</summary>
   public bool EverConnected { get; set; }
+
+  internal int ConnectionGeneration { get; set; }
 
   private CameraSession? _session;
 
@@ -71,6 +77,8 @@ public sealed partial class DeviceEntry : ObservableObject
   }
 
   public bool IsConnected => Session is not null;
+
+  public bool CanEditMediaAccess => !WantConnected && State is DeviceConnectionState.Disconnected or DeviceConnectionState.Error;
 
   public string Key => $"{Ip}:{Port}";
 
@@ -98,6 +106,7 @@ public sealed partial class DeviceEntry : ObservableObject
     Ip = Ip,
     Port = Port,
     Xaddr = Xaddr,
+    ApprovedMediaOrigins = [.. ApprovedMediaOrigins],
     User = User,
     DisplayName = DisplayName,
     RememberPassword = RememberPassword,
@@ -109,6 +118,7 @@ public sealed partial class DeviceEntry : ObservableObject
     Ip = saved.Ip,
     Port = saved.Port,
     Xaddr = saved.Xaddr,
+    ApprovedMediaOrigins = saved.ApprovedMediaOrigins is { } origins ? [.. origins] : [],
     User = saved.User,
     Password = saved.RememberPassword ? saved.Password : "",
     RememberPassword = saved.RememberPassword,

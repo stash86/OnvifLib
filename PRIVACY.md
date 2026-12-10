@@ -4,14 +4,14 @@ Applies to **OnvifLib.Gui**, the desktop ONVIF camera manager published from thi
 (GitHub Releases, the WiX MSI, the winget package `treealarm.OnvifLib.Gui` and the snap
 `onviflib-gui`), and to the **OnvifLib** .NET library it is built on.
 
-Last updated: 2026-10-12.
+Last updated December 10, 2026.
 
 ## Summary
 
 - OnvifLib.Gui has **no telemetry, no analytics, no crash reporting, no accounts and no update
   check**. The developers never receive any data from the app.
-- The app talks **only to the cameras you discover or add** (see
-  [Network communication](#network-communication)). It connects to nothing else.
+- The app contacts cameras and the service and media addresses they advertise. Separate media
+  servers can also receive a camera’s login if you approve them. [Network communication](#network-communication)
 - Everything it keeps is stored **locally, on your computer, under your user profile**. Camera
   passwords are kept only if you ask for it, and then only in encrypted form.
 
@@ -21,7 +21,8 @@ Last updated: 2026-10-12.
 |---|---|---|
 | Camera addresses (IP, port, ONVIF service URL), display names | You type them in, or WS-Discovery finds them on your local network | Held in memory while the app runs; saved to `settings.json` so the device list survives a restart |
 | Camera usernames | You type them in | Held in memory; saved to `settings.json` with the device list |
-| Camera passwords | You type them in | Held in memory and sent only to that camera. Written to disk **only if you tick "Remember password"**, and then **encrypted** (see below) |
+| Camera passwords | You type them in | Used for ONVIF service authentication and authorized media destinations. Written to settings **only if you tick "Remember password"**, and then **encrypted** |
+| Additional approved media servers | You enter them under **Media access…** | The scheme, host and port are saved with that camera in `settings.json` |
 | Live video | RTSP stream from the camera | Decoded in memory for display. **Never recorded or written to disk** |
 | Snapshots (JPEG) | The camera's snapshot URL | Shown in the window. Written to disk only when you click **Save…** on the Snapshot tab and choose a file |
 | Archived recordings (ONVIF Profile G) | The camera or NVR | Search results and replay are streamed and displayed only. **Nothing is downloaded or copied** to your computer |
@@ -31,9 +32,15 @@ Last updated: 2026-10-12.
 
 ## Camera passwords
 
-The app needs a camera's username and password to talk to it, and sends them **only to that camera**:
-as a WS-Security password digest inside ONVIF SOAP requests, as HTTP Digest or Basic authentication,
-and inside the RTSP address handed to the video decoder.
+The app uses a camera’s login for ONVIF SOAP requests through WS-Security or HTTP authentication.
+For snapshots it supplies the login only at the camera’s configured HTTP(S) origin or a media
+origin you approved for that camera. It checks each redirect and blocks redirects from HTTPS to HTTP.
+Other HTTP(S) destinations may receive an anonymous request, including any signature in the image URL.
+
+For live video and replay, the app can add the login on the camera host’s standard RTSP(S) port or
+its configured service port. A camera configured with HTTPS needs explicit approval for plain RTSP.
+You can approve a separate scheme, host and port under **Media access…**. If a camera issues a
+stream URL with its own embedded credentials, the player can use those credentials.
 
 **If you do not tick "Remember password"** (the default), the password exists only in memory and
 is gone when the app closes.
@@ -60,11 +67,12 @@ Please be aware of the following limits, which come from how cameras work rather
 - Many cameras accept only plain `http://` and `rtsp://`. Credentials sent with HTTP Basic
   authentication, and video, then cross the network unencrypted. Use HTTPS on the camera where it is
   supported.
-- To play video, the app starts `ffmpeg` (or, if you choose, VLC / mpv / ffplay) with the camera's
-  RTSP address, including the username and password, as a command-line argument. Other programs
+- To play video, the app starts `ffmpeg` (or, if you choose, VLC / mpv / ffplay) with the
+  RTSP address, including any stream credentials, as a command-line argument. Other programs
   running under your account, and administrators of your computer, can see the command lines of
   running processes.
-- **Copy URI** on the Media tab puts the full address, including the password, on the clipboard.
+- **Copy URI** on the Media tab puts the full playback address, including any credentials or
+  signed query parameters it contains, on the clipboard.
 
 ## Local storage and deletion
 
@@ -99,9 +107,8 @@ The app makes these connections, and no others:
    sent to the address you entered or the camera advertised. Events are fetched by polling
    (pull-point); the app does not open a listening port.
 
-**Does data leave the local network?** Not by the app's own doing. Camera traffic goes wherever the
-camera is: if you add a camera that is reachable over the internet or a VPN, traffic to it crosses
-those networks. The app makes no connection to anything other than a camera. Versions up to 1.3.1
+**Does data leave the local network?** It can. If a camera or a service or media address it returns
+is reachable over the internet or a VPN, traffic to that address crosses those networks. Versions up to 1.3.1
 also had an optional **Download ffmpeg** button that fetched ffmpeg from `github.com`; it was removed
 because every package already includes ffmpeg.
 

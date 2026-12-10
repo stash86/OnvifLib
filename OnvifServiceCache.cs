@@ -18,6 +18,9 @@ namespace OnvifLib
     private readonly Func<SecurityToken>? _tokenFactory;
     private readonly IOnvifLogger? _logger;
 
+    /// <summary>When this cache is used for camera discovery, anchor media credentials to the selected device.</summary>
+    public MediaCredentialPolicy? MediaCredentials { get; init; }
+
     public OnvifServiceCache(CustomBindingProvider bindingProvider, string username, string password, Func<SecurityToken>? tokenFactory = null, TimeSpan? ttl = null, IOnvifLogger? logger = null)
     {
       _bindingProvider = bindingProvider;
@@ -43,7 +46,7 @@ namespace OnvifLib
       }
 
       // Create a new service via OnvifServiceSelector using the current binding
-      var service = await OnvifServiceSelector.TryCreateService<T>(services, _bindingProvider.Current, _username, _password, _tokenFactory, _logger);
+      var service = await OnvifServiceSelector.TryCreateService<T>(services, _bindingProvider.Current, _username, _password, _tokenFactory, _logger, MediaCredentials);
 
       if (service != null)
       {

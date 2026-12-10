@@ -223,6 +223,8 @@ public partial class Camera
   }
 
   public string Url { get { return _url; } }
+  /// <summary>The per-camera destinations authorized to receive this account's media credentials.</summary>
+  public MediaCredentialPolicy MediaCredentials { get; }
   public string User { get { return _username; } }
   public string Password { get { return _password; } }
   public string Ip { get { return _ip; } }
@@ -243,16 +245,27 @@ public partial class Camera
   public static Camera Create(
     string ip, int port, string username, string password,
     double timeout = 15, IOnvifLogger? logger = null, string? xaddr = null)
+    => Create(ip, port, username, password, timeout, logger, xaddr, new MediaCredentialPolicy(CreateUrl(ip, port, xaddr)));
+
+  /// <summary>Starts discovery with media origins already approved for the chosen device address.</summary>
+  public static Camera Create(
+    string ip, int port, string username, string password, double timeout, IOnvifLogger? logger, string? xaddr,
+    MediaCredentialPolicy mediaCredentials)
   {
-    var cam = new Camera(ip, port, username, password, timeout, logger, xaddr);
+    ArgumentNullException.ThrowIfNull(mediaCredentials);
+    var url = CreateUrl(ip, port, xaddr);
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var endpoint) || !mediaCredentials.IsForCamera(endpoint))
+      throw new ArgumentException("The media credential policy belongs to a different camera endpoint.", nameof(mediaCredentials));
+    var cam = new Camera(ip, port, username, password, timeout, logger, url, mediaCredentials);
     cam.InitTask = cam.InitAsync(); // start initialization in the background
     return cam;
   }
   private Camera(
-    string ip, int port, string username, string password,
-    double timeout, IOnvifLogger? logger = null, string? xaddr = null)
+    string ip, int port, string username, string password, double timeout, IOnvifLogger? logger,
+    string url, MediaCredentialPolicy mediaCredentials)
   {
-    _url = CreateUrl(ip, port, xaddr);
+    _url = url;
+    MediaCredentials = mediaCredentials;
     _ip = ip;
     _username = username;
     _password = password;
@@ -261,8 +274,11 @@ public partial class Camera
 
     _onvifClientFactory = new OnvifClientFactory(logger);
     _bindingProvider = new CustomBindingProvider(timeout, cacheKey: _url);
-    _serviceCache = new OnvifServiceCache(_bindingProvider, username, password, MakeSecurityToken, logger: logger);
+    _serviceCache = CreateServiceCache();
   }
+
+  private OnvifServiceCache CreateServiceCache() =>
+    new(_bindingProvider, _username, _password, MakeSecurityToken, logger: _logger) { MediaCredentials = this.MediaCredentials };
 
   private SecurityToken MakeSecurityToken()
   {
@@ -486,7 +502,7 @@ public partial class Camera
     catch (Exception ex) when (IsAuthError(ex) && SwitchAuthScheme(ex))
     {
       // Camera challenged with a different auth scheme (Basic/Digest) — switch and retry once.
-      _serviceCache = new OnvifServiceCache(_bindingProvider, _username, _password, MakeSecurityToken, logger: _logger);
+      _serviceCache = CreateServiceCache();
       _onvifClientFactory.SetSecurityToken(null);
       _tokenExpiry = System.DateTime.UtcNow;
       try

@@ -78,6 +78,13 @@ Discovering a saved camera again keeps its own login. **Add** uses the address, 
 you enter. The separate **IP range scan** uses the device editor’s credentials for the range you
 choose. A newly added scan result keeps that login for the session, with **Remember** off.
 
+If your camera uses a separate media server or a custom RTSP port, select the camera and disconnect
+it. Open **Media access…**, enter one origin per line (for example `https://media.example.test:8443`
+or `rtsp://media.example.test:8554`), choose **Apply media access**, then reconnect. Each entry
+allows that server to receive this camera’s login. To revoke access, remove the entry and apply.
+Unapproved snapshot servers can still serve public or signed images. For live and replay streams,
+the player can use credentials already present in the camera-issued URL.
+
 Device list, last address, video prefs, and **Theme** (Light / Dark) go to `settings.json`. A password is stored only if you
 tick **Remember** (off by default), and then encrypted — DPAPI on Windows, a key in the desktop
 keyring (Secret Service over D-Bus) on Linux; without a keyring the option is disabled (in the

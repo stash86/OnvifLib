@@ -40,11 +40,17 @@ public sealed class CameraSession : IDisposable
   /// Builds the session. Throws when the camera cannot be reached, so the caller's operation
   /// wrapper turns that into one status-bar line.
   /// </summary>
-  public static async Task<CameraSession> ConnectAsync(
+  public static Task<CameraSession> ConnectAsync(
     string ip, int port, string user, string password, double timeoutSeconds,
-    IOnvifLogger? logger, string? xaddr)
+    IOnvifLogger? logger, string? xaddr) =>
+    ConnectAsync(ip, port, user, password, timeoutSeconds, logger, xaddr, []);
+
+  internal static async Task<CameraSession> ConnectAsync(
+    string ip, int port, string user, string password, double timeoutSeconds,
+    IOnvifLogger? logger, string? xaddr, IReadOnlyList<string> approvedMediaOrigins)
   {
-    var camera = Camera.Create(ip, port, user, password, timeoutSeconds, logger, xaddr);
+    var policy = CreateMediaCredentials(Camera.CreateUrl(ip, port, xaddr), approvedMediaOrigins);
+    var camera = Camera.Create(ip, port, user, password, timeoutSeconds, logger, xaddr, policy);
 
     // Create returns immediately and discovers services in the background. InitTask does not
     // throw on failure — the library catches and resolves to null — so the real verdict is
@@ -77,6 +83,24 @@ public sealed class CameraSession : IDisposable
     if (await Try(camera.MeasureClockAsync, logger) is { } clock) session.ClockOffset = clock.Offset;
 
     return session;
+  }
+
+  internal static MediaCredentialPolicy CreateMediaCredentials(string cameraUrl, IReadOnlyList<string> origins)
+  {
+    var policy = new MediaCredentialPolicy(cameraUrl);
+    for (var i = 0; i < origins.Count; i++)
+    {
+      if (Uri.TryCreate(origins[i], UriKind.Absolute, out var origin))
+      {
+        try { policy.ApproveOrigin(origin); continue; }
+        catch (Exception ex) when (ex is ArgumentException or FormatException)
+        {
+          // The field error below must not echo credentials or signed URL parameters.
+        }
+      }
+      throw new FormatException($"Media server {i + 1} must contain only a protocol, host and optional port, such as https://recorder.example:8443.");
+    }
+    return policy;
   }
 
   /// <summary>One service refusing to resolve must not cost the session the other eight.</summary>

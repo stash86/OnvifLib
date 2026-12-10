@@ -106,8 +106,25 @@ if (await camera.GetPtzService() is { } ptz)
 }
 ```
 
-Stream URIs come back exactly as the camera reported them, which is usually **without
-credentials** — a player needs `user:password` spliced in, percent-encoded.
+Stream URIs come back as the camera reported them. Before passing the camera login to a player,
+check `camera.MediaCredentials.AllowsStream(uri)` with the parsed destination. By default, the
+camera host can receive stream credentials on the standard RTSP(S) port or its configured service
+port. A camera configured with HTTPS requires explicit approval for plain RTSP.
+
+For a separate media server, approve each exact scheme, host and port before connecting. For example,
+this allows authenticated snapshots and playback on two specific relay ports:
+
+```csharp
+var policy = new MediaCredentialPolicy(Camera.CreateUrl("192.168.1.64", 80));
+policy.ApproveOrigin(new Uri("https://media.example.test:8443"));
+policy.ApproveOrigin(new Uri("rtsp://media.example.test:8554"));
+var camera = Camera.Create("192.168.1.64", 80, "admin", "secret", 15, null, null, policy);
+```
+
+`media.GetImage()` applies this policy to the snapshot URL and every HTTP redirect. For a
+camera-supplied snapshot URL that you fetch yourself, pass the policy to
+`MediaService.DownloadImageAsync(url, camera.User, camera.Password, camera.MediaCredentials, logger: null)`.
+The overload without a policy treats the initial URL as a destination you explicitly chose.
 
 To find cameras rather than address one directly:
 
