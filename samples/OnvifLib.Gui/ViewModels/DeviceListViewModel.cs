@@ -55,7 +55,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
   [ObservableProperty] private string? _xaddr;
   [ObservableProperty] private string _mediaOriginsText = "";
   [ObservableProperty] private string _mediaOriginsStatus = "";
-  internal Func<string?>? SaveMediaOrigins { get; set; }
+  internal Func<string?>? SaveDeviceSettings { get; set; }
   [ObservableProperty] private bool _revealPassword;
   [ObservableProperty] private bool _isDiscovering;
   [ObservableProperty] private string _listStatus = "no devices yet — Discover or Add";
@@ -134,6 +134,16 @@ public sealed partial class DeviceListViewModel : ObservableObject
   }
 
   public IReadOnlyList<SavedDevice> Snapshot() => Devices.Select(d => d.ToSaved()).ToList();
+
+  internal void CopyConnectionSettingsTo(AppSettings settings)
+  {
+    settings.Ip = Ip;
+    settings.Port = Port;
+    settings.User = User;
+    settings.RememberPassword = RememberPassword;
+    settings.Password = Password;
+    settings.Devices = Snapshot().ToList();
+  }
 
   internal DeviceEntry AddDiscoveredDevice(DiscoveredDevice device, bool select = true) =>
     AddOrUpdate(device.Ip, device.Port, device.XAddrs.FirstOrDefault(), device.Name ?? device.Hardware, select: select);
@@ -245,7 +255,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
     device.ApprovedMediaOrigins = origins;
     MediaOriginsText = string.Join(Environment.NewLine, origins);
-    MediaOriginsStatus = SaveMediaOrigins?.Invoke() is null
+    MediaOriginsStatus = SaveDeviceSettings?.Invoke() is null
       ? "Media access updated for this camera."
       : "Media access changed for this session. Saving settings failed. See the Log tab.";
   }
@@ -254,7 +264,14 @@ public sealed partial class DeviceListViewModel : ObservableObject
   private async Task ConnectAsync()
   {
     ApplyFieldsToSelected();
-    if (Selected is not { } device) { Add(); device = Selected!; }
+    if (Selected is null)
+    {
+      // This command awaits the connection itself. Add normally connects when it selects a row.
+      _suppressConnect = true;
+      try { Add(); }
+      finally { _suppressConnect = false; }
+    }
+    if (Selected is not { } device) return;
 
     if (device.IsConnected)
     {
@@ -378,9 +395,24 @@ public sealed partial class DeviceListViewModel : ObservableObject
     await DisconnectAsync(device).ConfigureAwait(true);
     device.DisposeThumbnail();
     var index = Devices.IndexOf(device);
+    if (Devices.Count == 1)
+    {
+      // Removing the row can synchronously clear the bound selection. Its editor values are
+      // also the next connection defaults, so clear them before that notification.
+      RevealPassword = false;
+      Password = "";
+      RememberPassword = false;
+      User = "";
+      Ip = "";
+      Port = 80;
+      Xaddr = null;
+      DisplayName = "";
+    }
     Devices.Remove(device);
     Selected = Devices.Count == 0 ? null : Devices[Math.Clamp(index, 0, Devices.Count - 1)];
     ListStatus = Devices.Count == 0 ? "no devices" : $"{Devices.Count} device(s)";
+    if (SaveDeviceSettings?.Invoke() is not null)
+      ListStatus = "Removed for this session. Could not save settings. The camera may return on restart. See the Log tab.";
   }
 
   private bool CanRemove() => Selected is not null;

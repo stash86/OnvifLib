@@ -90,8 +90,12 @@ Please be aware of the following limits, which come from how cameras work rather
 
 To delete your data:
 
-- **One camera:** select it and click **Remove**. The device, username and any remembered password
-  are removed from `settings.json`.
+- **One camera.** Select it and click **Remove**. The app saves the updated device list immediately.
+  Removing the last camera also clears the connection fields and turns off **Remember password**.
+  If the save fails, the device list shows a warning and the earlier settings may still be on disk.
+- **A camera removed in an older version.** If the list is empty but the connection fields still
+  show the old camera, clear the address, username and password, untick **Remember password**, and
+  close the app to save the cleared defaults.
 - **One remembered password:** untick **Remember password** for that camera.
 - **Everything:** close the app and delete the `OnvifLib.Gui` folder(s) listed above. On Linux,
   also remove the keyring entry listed above with your keyring manager (Passwords and Keys,

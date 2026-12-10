@@ -39,7 +39,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     Video.RefreshFfmpegStatus();
 
     Devices = new DeviceListViewModel(Runner, _logger, ConnectDeviceAsync);
-    Devices.SaveMediaOrigins = WriteSettings;
+    Devices.SaveDeviceSettings = WriteSettings;
 
     Discovery = new DiscoveryViewModel(Runner, _logger, Devices) { Shell = this };
     Device = new DeviceViewModel(Runner, _logger, _dialogs);
@@ -174,23 +174,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   private string? WriteSettings()
   {
-    var failure = new AppSettings
+    var settings = new AppSettings
     {
-      Ip = Devices.Ip,
-      Port = Devices.Port,
-      User = Devices.User,
       TimeoutSeconds = TimeoutSeconds,
       CaptureSoap = CaptureSoap,
-      RememberPassword = Devices.RememberPassword,
-      Password = Devices.Password,
       FfmpegPath = Video.CustomFfmpegPath,
       VideoWidth = Video.FrameWidth,
       VideoHeight = Video.FrameHeight,
       VideoFps = Video.FrameRate,
       AutoPlayLive = AutoPlayLive,
       Theme = Theme,
-      Devices = Devices.Snapshot().ToList(),
-    }.Save();
+    };
+    Devices.CopyConnectionSettingsTo(settings);
+    var failure = settings.Save();
 
     if (failure is not null) _logger.Warning($"could not save {AppSettings.Path}: {failure}");
     return failure;

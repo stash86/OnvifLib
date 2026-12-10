@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-005.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-005 and FIND-009.
 
 ## Highest priority findings
 
@@ -52,7 +52,9 @@ With `--save-snapshot`, the probe writes the response bytes directly to disk. Th
 
 ### FIND-009 Removing the last remembered camera can preserve its password
 
-Removing the final camera clears the selection while leaving that device’s credentials in the editor. On normal shutdown, those values can be saved as encrypted connection defaults and restored on the next launch. Clear the corresponding defaults and persist their removal when the user removes the device. [Device removal](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L318) · [Saving defaults](samples/OnvifLib.Gui/ViewModels/MainWindowViewModel.cs#L181) · [Restoring defaults](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L114)
+**Fixed after the reviewed commit.** Removing a camera saves the updated device list immediately. Removing the last camera also clears its connection defaults and turns off **Remember password**. If another camera remains, the defaults come from the newly selected camera. A failed save is reported in the device list. [Device removal](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs) · [Regression tests](tests/OnvifLib.Tests/DeviceRemovalTests.cs)
+
+At the reviewed commit, removing the final camera left its credentials in the editor. Closing the app could then save its password as an encrypted connection default and restore it on the next launch. [Original removal](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L318) · [Clearing older saved defaults](PRIVACY.md#local-storage-and-deletion)
 
 ### FIND-010 The pinned FFmpeg build predates an RTSP security fix
 
