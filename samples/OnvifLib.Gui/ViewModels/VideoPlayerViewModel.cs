@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -216,23 +215,22 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
   {
     if (!_playing) return;
 
+    int expected = BgraFrameCopy.GetByteCount(width, height);
+    if (expected == 0 || pixels.Length != expected)
+    {
+      Report("Dropped a video frame with an invalid BGRA size.", isError: true);
+      return;
+    }
+
     EnsureBitmap(width, height);
     if (_bitmap is null) return;
 
     using (var locked = _bitmap.Lock())
     {
-      var dest = locked.RowBytes == width * 4
-        ? locked.Address
-        : locked.Address; // BGRA tightly packed; Avalonia uses 4 bytes per pixel for Bgra8888.
-
-      if (locked.RowBytes == width * 4)
+      if (!BgraFrameCopy.TryCopy(pixels, width, height, locked))
       {
-        Marshal.Copy(pixels, 0, dest, pixels.Length);
-      }
-      else
-      {
-        for (var y = 0; y < height; y++)
-          Marshal.Copy(pixels, y * width * 4, dest + y * locked.RowBytes, width * 4);
+        Report("Dropped a video frame because the bitmap layout could not hold it.", isError: true);
+        return;
       }
     }
 

@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. The most urgent findings are that the GUI can send a camera password to the wrong device and that restarting video playback can write past a native bitmap buffer.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. The fixes are recorded under FIND-001 through FIND-004.
 
 ## Highest priority findings
 
@@ -26,7 +26,9 @@ The GUI requests a replay URL from camera A. When that asynchronous request fini
 
 ### FIND-004 Restarting playback can write past the native bitmap
 
-When playback restarts at a smaller resolution, the previous frame reader can still publish a larger frame. The GUI pairs those bytes with the new dimensions. For a tightly packed bitmap, it copies the full length of the old frame into the smaller native allocation. The race was traced in source. Carry dimensions and playback identity with each frame, discard stale frames, and verify the destination capacity before the native copy. [Reader shutdown](samples/OnvifLib.Gui/Infrastructure/FfmpegVideoSource.cs#L122) · [Frame delivery](samples/OnvifLib.Gui/Infrastructure/FfmpegVideoSource.cs#L297) · [Native copy](samples/OnvifLib.Gui/ViewModels/VideoPlayerViewModel.cs#L230)
+**Fixed after the reviewed commit.** Each decoder run owns its frame dimensions and pending UI callbacks. Stopping or replacing a run discards late frames, even if the next run uses the same dimensions. Before writing pixels, the player verifies the packed BGRA byte count against the locked bitmap’s dimensions, format and row stride. [Playback restart tests](tests/OnvifLib.Tests/VideoPlaybackTests.cs) · [Bitmap copy tests](tests/OnvifLib.Tests/VideoFrameCopyTests.cs)
+
+At the reviewed commit, the previous frame reader could still publish a larger frame after playback restarted at a smaller resolution. The GUI paired those bytes with the new dimensions and copied the old frame’s full length into the smaller native allocation for a tightly packed bitmap. The race was traced in source. [Original frame delivery](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/samples/OnvifLib.Gui/Infrastructure/FfmpegVideoSource.cs#L297) · [Original bitmap copy](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/samples/OnvifLib.Gui/ViewModels/VideoPlayerViewModel.cs#L230)
 
 ### FIND-005 Debug SOAP logs can expose plaintext account passwords
 
