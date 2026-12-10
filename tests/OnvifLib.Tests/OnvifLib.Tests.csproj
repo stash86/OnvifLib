@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\OnvifLib.csproj" />
+    <ProjectReference Include="..\..\samples\OnvifLib.Gui\OnvifLib.Gui.csproj" />
   </ItemGroup>
 
 </Project>

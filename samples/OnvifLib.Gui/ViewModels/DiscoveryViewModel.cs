@@ -7,7 +7,11 @@ using OnvifLib.Gui.Models;
 
 namespace OnvifLib.Gui.ViewModels;
 
-public sealed record ScannedCamera(string Ip, int Port, string User, string Url);
+public sealed record ScannedCamera(string Ip, int Port, string User, string Url)
+{
+  // Kept with the scan result, outside the public properties printed by the record.
+  internal string Password { get; init; } = "";
+}
 
 /// <summary>
 /// Finds cameras. The only tab that works without a session, which makes it the place to start
@@ -16,6 +20,7 @@ public sealed record ScannedCamera(string Ip, int Port, string User, string Url)
 public sealed partial class DiscoveryViewModel : TabViewModelBase
 {
   private readonly UiLogger _logger;
+  private readonly DeviceListViewModel? _deviceList;
   private CancellationTokenSource? _probeCancellation;
   private CancellationTokenSource? _scanCancellation;
 
@@ -26,6 +31,11 @@ public sealed partial class DiscoveryViewModel : TabViewModelBase
   {
     _logger = logger;
     IsAvailable = true;   // no session required
+  }
+
+  internal DiscoveryViewModel(OperationRunner runner, UiLogger logger, DeviceListViewModel deviceList) : this(runner, logger)
+  {
+    _deviceList = deviceList;
   }
 
   public ObservableCollection<DiscoveredDevice> Devices { get; } = [];
@@ -44,7 +54,7 @@ public sealed partial class DiscoveryViewModel : TabViewModelBase
   [ObservableProperty] private bool _isScanning;
   [ObservableProperty] private ScannedCamera? _selectedScanned;
 
-  /// <summary>Raised when a row is chosen, so the shell can fill in the connection bar.</summary>
+  /// <summary>Notifies the shell which address the user selected.</summary>
   public event Action<string, int, string?>? UseRequested;
 
   protected override string? DescribeUnavailability(CameraSession session) => null;
@@ -101,13 +111,16 @@ public sealed partial class DiscoveryViewModel : TabViewModelBase
     if (SelectedDevice is not { } device) return;
     // The XAddr matters: some cameras serve device_service on a non-standard path, and passing
     // it through is what lets Camera.Create reach them at all.
+    _deviceList?.AddDiscoveredDevice(device);
     UseRequested?.Invoke(device.Ip, device.Port, device.XAddrs.FirstOrDefault());
   }
 
   [RelayCommand]
   private void UseSelectedScanned()
   {
-    if (SelectedScanned is { } camera) UseRequested?.Invoke(camera.Ip, camera.Port, null);
+    if (SelectedScanned is not { } camera) return;
+    _deviceList?.UseScannedCamera(camera);
+    UseRequested?.Invoke(camera.Ip, camera.Port, null);
   }
 
   [RelayCommand]
@@ -142,14 +155,15 @@ public sealed partial class DiscoveryViewModel : TabViewModelBase
 
     Task OnDiscovered(Camera camera, object _)
     {
-      var row = new ScannedCamera(camera.Ip, camera.Port, camera.User, camera.Url);
+      var row = new ScannedCamera(camera.Ip, camera.Port, camera.User, camera.Url) { Password = camera.Password };
       Dispatcher.UIThread.Post(() => Scanned.Add(row));
       return Task.CompletedTask;
     }
 
     try
     {
-      var credentials = new List<(string username, string password)> { (Shell?.User ?? "", Shell?.Password ?? "") };
+      var editor = _deviceList ?? Shell?.Devices;
+      var credentials = new List<(string username, string password)> { (editor?.User ?? "", editor?.Password ?? "") };
       await Runner.RunAsync($"Scan {ScanFrom}..{ScanTo}",
         () => CameraScanner.ScanAsync(ScanFrom, ScanTo, ports, credentials,
           OnProgress, OnDiscovered, token, existing: [], context: this));

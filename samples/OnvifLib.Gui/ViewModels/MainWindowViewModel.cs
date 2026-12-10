@@ -39,7 +39,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     Devices = new DeviceListViewModel(Runner, _logger, ConnectDeviceAsync);
 
-    Discovery = new DiscoveryViewModel(Runner, _logger) { Shell = this };
+    Discovery = new DiscoveryViewModel(Runner, _logger, Devices) { Shell = this };
     Device = new DeviceViewModel(Runner, _logger, _dialogs);
     Media = new MediaViewModel(Runner, _logger) { Video = Video, Dialogs = _dialogs };
     Ptz = new PtzViewModel(Runner, _logger, _dialogs) { Video = Video };
@@ -72,11 +72,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     Media.AnalyticsConfigsLoaded += configs => Analytics.SetConfigurations(configs);
 
-    Discovery.UseRequested += (ip, port, xaddr) =>
-    {
-      Devices.AddOrUpdate(ip, port, xaddr, user: Devices.User, password: Devices.Password);
-      Runner.Report($"Device list: {ip}:{port}");
-    };
+    Discovery.UseRequested += (ip, port, _) => Runner.Report($"Device list: {ip}:{port}");
 
     Devices.SelectionCommitted += device => _ = BindSelectionAsync(device);
 

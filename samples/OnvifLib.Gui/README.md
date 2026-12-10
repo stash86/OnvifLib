@@ -72,9 +72,13 @@ HEVC main stream — when you need it.
 
 ## Using it
 
-**Discover** fills the list via WS-Discovery. **Add** takes an address and port. Selecting a camera
-connects it; **Connect** does the same for the already-selected row. Device list, last address,
-video prefs, and **Theme** (Light / Dark) go to `settings.json`. A password is stored only if you
+**Discover** fills the list via WS-Discovery. Selecting a newly discovered camera connects anonymously.
+If it requires a login, enter that camera’s username and password and click **Connect**.
+Discovering a saved camera again keeps its own login. **Add** uses the address, port and credentials
+you enter. The separate **IP range scan** uses the device editor’s credentials for the range you
+choose. A newly added scan result keeps that login for the session, with **Remember** off.
+
+Device list, last address, video prefs, and **Theme** (Light / Dark) go to `settings.json`. A password is stored only if you
 tick **Remember** (off by default), and then encrypted — DPAPI on Windows, a key in the desktop
 keyring (Secret Service over D-Bus) on Linux; without a keyring the option is disabled (in the
 snap: until `snap connect onviflib-gui:password-manager-service`). See

@@ -130,12 +130,18 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
   public IReadOnlyList<SavedDevice> Snapshot() => Devices.Select(d => d.ToSaved()).ToList();
 
+  internal DeviceEntry AddDiscoveredDevice(DiscoveredDevice device, bool select = true) =>
+    AddOrUpdate(device.Ip, device.Port, device.XAddrs.FirstOrDefault(), device.Name ?? device.Hardware, select: select);
+
+  /// <summary>Without explicit credentials, new entries start anonymous and existing entries keep their login.</summary>
   public DeviceEntry AddOrUpdate(string ip, int port, string? xaddr, string? name = null, string? user = null, string? password = null, bool select = true)
   {
     var existing = Devices.FirstOrDefault(d => d.Ip == ip && d.Port == port);
     if (existing is not null)
     {
-      if (xaddr is { Length: > 0 }) existing.Xaddr = xaddr;
+      // A saved service may use a gateway. Discovery may refresh its path only within that origin.
+      if (xaddr is { Length: > 0 } && (user is not null || password is not null || HasServiceOrigin(existing, xaddr)))
+        existing.Xaddr = xaddr;
       if (name is { Length: > 0 }) existing.DisplayName = name;
       if (user is { Length: > 0 }) existing.User = user;
       if (password is { Length: > 0 } && string.IsNullOrEmpty(existing.Password)) existing.Password = password;
@@ -148,15 +154,40 @@ public sealed partial class DeviceListViewModel : ObservableObject
       Ip = ip,
       Port = port,
       Xaddr = xaddr,
-      User = user ?? User,
-      Password = password ?? Password,
-      RememberPassword = RememberPassword,
+      User = user ?? "",
+      Password = password ?? "",
+      RememberPassword = password is not null && RememberPassword,
       DisplayName = name is { Length: > 0 } ? name : $"{ip}:{port}",
     };
     Devices.Add(entry);
     if (select) Selected = entry;
     ListStatus = $"{Devices.Count} device(s)";
     return entry;
+  }
+
+  private static bool HasServiceOrigin(DeviceEntry device, string url) =>
+    Uri.TryCreate(Camera.CreateUrl(device.Ip, device.Port, device.Xaddr), UriKind.Absolute, out var current)
+    && Uri.TryCreate(url, UriKind.Absolute, out var candidate)
+    && Uri.Compare(current, candidate, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0;
+
+  internal void UseScannedCamera(ScannedCamera scan)
+  {
+    var device = AddOrUpdate(scan.Ip, scan.Port, null, select: false);
+    // A scan authorizes this pair for the scanned origin. Keep any existing password and
+    // keep a different remembered account even when its stored password is empty.
+    if (device.Password.Length == 0 && (!device.RememberPassword || device.User == scan.User)
+        && HasServiceOrigin(device, scan.Url))
+    {
+      device.User = scan.User;
+      device.Password = scan.Password;
+      if (ReferenceEquals(device, Selected))
+      {
+        User = device.User;
+        Password = device.Password;
+      }
+    }
+    if (ReferenceEquals(device, Selected)) ConnectSelectedIfNeeded();
+    else Selected = device;
   }
 
   [RelayCommand]
@@ -341,19 +372,23 @@ public sealed partial class DeviceListViewModel : ObservableObject
       return;
     }
 
+    ImportDiscoveryResults(result.Devices);
+  }
+
+  internal void ImportDiscoveryResults(IReadOnlyList<DiscoveredDevice> devices)
+  {
     DeviceEntry? firstFound = null;
-    foreach (var device in result.Devices)
+    foreach (var device in devices)
     {
-      var name = device.Name ?? device.Hardware;
-      var entry = AddOrUpdate(device.Ip, device.Port, device.XAddrs.FirstOrDefault(), name, User, Password, select: false);
+      var entry = AddDiscoveredDevice(device, select: false);
       firstFound ??= entry;
     }
 
     if (Selected is null && firstFound is not null) Selected = firstFound;
 
-    ListStatus = result.Devices.Count == 0
+    ListStatus = devices.Count == 0
       ? "discovery finished — nothing answered"
-      : $"discovery found {result.Devices.Count} device(s)";
+      : $"discovery found {devices.Count} device(s)";
   }
 
   [RelayCommand]

@@ -1,0 +1,67 @@
+# OnvifLib security review
+
+Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
+
+The source review found no evidence of a deliberate backdoor. The most urgent findings are that the GUI can send a camera password to the wrong device and that restarting video playback can write past a native bitmap buffer.
+
+## Highest priority findings
+
+### FIND-001 Discovery copies passwords to newly discovered devices
+
+**Fixed after the reviewed commit.** New WS-Discovery entries start with empty credentials and Remember disabled. Rediscovery preserves the device’s own login. Selecting a result from an explicit credentialed range scan uses the account associated with that result or the device’s existing login. Older settings do not record how credentials were entered. Review any previously discovered entries that may already contain a copied password. [Regression coverage](tests/OnvifLib.Tests/DiscoveryCredentialTests.cs)
+
+The GUI copies the current camera editor’s credentials into each new discovery result. Selecting a result starts authentication immediately. When nothing is selected, the GUI selects the first result automatically. If the editor holds an existing camera’s password, an unrelated LAN device that requests Basic authentication can receive it. Create newly discovered entries with empty credentials and **Remember password** off. Associate credentials with the device the user approves. [Discovery handling](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L348) · [Selection and automatic connection](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L91)
+
+### FIND-002 Camera supplied URLs can send credentials to another host
+
+The snapshot downloader uses the camera’s credentials at the URL supplied in its response. The video player likewise inserts the camera’s credentials into an advertised stream URL without checking who owns the destination. Automatic thumbnails and default live playback reach these paths. A modified camera response can direct authentication to a separate server. Restrict credential reuse to approved destinations and protocols, with explicit authorization for installations that use a separate media server. [Snapshot request](ServicesImp/MediaService.cs#L317) · [HTTP credentials](ServicesImp/MediaService.cs#L287) · [Live playback](samples/OnvifLib.Gui/ViewModels/MainWindowViewModel.cs#L242)
+
+### FIND-003 Switching cameras during replay can mix their credentials
+
+The GUI requests a replay URL from camera A. When that asynchronous request finishes, it takes credentials from whichever camera is then selected. Switching to camera B during the lookup can send B’s password to A, even when both devices return legitimate URLs. Capture the originating session and discard the result if that session changes before playback starts. [Replay lookup and playback](samples/OnvifLib.Gui/ViewModels/RecordingViewModel.cs#L303) · [Credential selection](samples/OnvifLib.Gui/ViewModels/MediaViewModel.cs#L262)
+
+### FIND-004 Restarting playback can write past the native bitmap
+
+When playback restarts at a smaller resolution, the previous frame reader can still publish a larger frame. The GUI pairs those bytes with the new dimensions. For a tightly packed bitmap, it copies the full length of the old frame into the smaller native allocation. The race was traced in source. Carry dimensions and playback identity with each frame, discard stale frames, and verify the destination capacity before the native copy. [Reader shutdown](samples/OnvifLib.Gui/Infrastructure/FfmpegVideoSource.cs#L122) · [Frame delivery](samples/OnvifLib.Gui/Infrastructure/FfmpegVideoSource.cs#L297) · [Native copy](samples/OnvifLib.Gui/ViewModels/VideoPlayerViewModel.cs#L230)
+
+### FIND-005 Debug SOAP logs can expose plaintext account passwords
+
+Creating a camera user or changing a password places the new password in the SOAP request body. With Debug logging enabled, the inspector records the buffered request. **Save log** exports the entire captured buffer, so sharing a diagnostics file can disclose a working password. Redact credential fields before logging. For URLs, remove embedded credentials and signed query parameters before recording them. [Account creation](Camera.Admin.cs#L26) · [Password changes](Camera.Admin.cs#L47) · [SOAP logging](Behaviour/CustomMessageInspector.cs#L44) · [Log export](samples/OnvifLib.Gui/Views/LogView.axaml.cs#L85)
+
+## Other findings
+
+### FIND-006 SOAP uses an HTTP-only transport
+
+The library accepts an HTTPS address, but always constructs an HTTP transport binding. An HTTPS endpoint therefore cannot use the documented secure connection. On HTTP, the library can retry with Basic authentication, exposing the reusable password to a network observer. Select the transport from the endpoint scheme and make plaintext Basic an explicit compatibility choice. [Address selection](Camera.cs#L232) · [Binding construction](CustomBindingProvider.cs#L98) · [Authentication retry](Camera.cs#L486)
+
+### FIND-007 Automatic thumbnails can exhaust client memory
+
+The snapshot downloader buffers the entire HTTP response before checking its type. The GUI then decodes thumbnails without a pixel limit. A camera can consume substantial client memory during automatic polling, even if the user never opens the Snapshot tab. Limit both the bytes read and the decoded image dimensions. Apply the byte limit to error responses as well. [Snapshot downloader](ServicesImp/MediaService.cs#L295) · [Thumbnail polling and decoding](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L510) · [.NET buffering behavior](https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclient.getasync?view=net-10.0)
+
+### FIND-008 The CLI can save a non-image as a snapshot
+
+With `--save-snapshot`, the probe writes the response bytes directly to disk. The server’s `Content-Type` supplies the file extension, so the supposed snapshot can be an executable file. Running it would require a subsequent action. Verify the image format and derive the saved extension from the verified content. [Extension selection](ServicesImp/MediaService.cs#L238) · [Snapshot file write](samples/OnvifLib.Probe/Steps/MediaSteps.cs#L175)
+
+### FIND-009 Removing the last remembered camera can preserve its password
+
+Removing the final camera clears the selection while leaving that device’s credentials in the editor. On normal shutdown, those values can be saved as encrypted connection defaults and restored on the next launch. Clear the corresponding defaults and persist their removal when the user removes the device. [Device removal](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L318) · [Saving defaults](samples/OnvifLib.Gui/ViewModels/MainWindowViewModel.cs#L181) · [Restoring defaults](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L114)
+
+### FIND-010 The pinned FFmpeg build predates an RTSP security fix
+
+The Windows and Linux release recipes pin an FFmpeg 8.1.3-based build that predates the fix for CVE-2026-135705. An H.264 camera stream can trigger an out-of-bounds read and crash the playback process. Update both archive pins and hashes to builds containing the fix, and replace stale FFmpeg executables when publishing locally. [Release pins](.github/workflows/release-gui.yml#L25) · [Windows packaging pin](samples/OnvifLib.Gui/ffmpeg.props#L9) · [CVE record](https://security-tracker.debian.org/tracker/CVE-2026-135705) · [FFmpeg 8.1.4 changelog](https://github.com/FFmpeg/FFmpeg/blob/n8.1.4/Changelog#L693)
+
+### FIND-011 A manual release can publish binaries from the wrong commit
+
+The workflow builds whichever Git ref was selected for the manual run. A separate tag input sets the GitHub release name and can enable publication to the stable Snap channel. A maintainer can therefore publish binaries under a tag that points to different source. Resolve the release tag once and build every artifact from that exact commit. [Build checkout](.github/workflows/release-gui.yml#L38) · [Snap publication decision](.github/workflows/release-gui.yml#L185) · [GitHub release tag](.github/workflows/release-gui.yml#L248)
+
+### FIND-012 The manual release tag is inserted directly into shell code
+
+The workflow substitutes the free-text tag into shell scripts before the shell parses them. Someone with permission to dispatch the workflow can supply text that the release runner interprets as commands. Pass the value through a step environment variable and validate its format before use. [Release script](.github/workflows/release-gui.yml#L133) · [GitHub guidance](https://docs.github.com/en/actions/reference/security/secure-use#use-an-intermediate-environment-variable)
+
+### FIND-013 SOAP authentication reuses nonces across requests
+
+The library caches an authentication token and reuses its nonce in later requests. Cameras enforcing WS-Security replay protection can consequently reject legitimate calls. Generate a fresh cryptographically random nonce for each outgoing message. [Token caching](Camera.cs#L33) · [Header serialization](Security/DigestSecurityHeader.cs#L45) · [WS-Security UsernameToken requirement](https://docs.oasis-open.org/wss-m/wss/v1.1.1/os/wss-UsernameTokenProfile-v1.1.1-os.html)
+
+## Validation scope
+
+The static review covered the tracked source, generated service clients, scripts, installer configuration, and release workflows. The repository contained no tracked `.exe` or `.dll` files. The review did not execute repository code, contact cameras, compare published binaries with source, or verify the full transitive dependency graph.
