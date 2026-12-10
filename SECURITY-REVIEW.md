@@ -20,6 +20,8 @@ The snapshot downloader uses the camera’s credentials at the URL supplied in i
 
 ### FIND-003 Switching cameras during replay can mix their credentials
 
+**Fixed after the reviewed commit.** Archive playback uses the login and media policy of the session that requested the replay URL. Switching cameras, disconnecting, or shutting down invalidates a pending lookup before it can update the displayed URI or start the player. Returning to the same camera requires a fresh lookup. [Replay regression tests](tests/OnvifLib.Tests/ReplaySessionTests.cs)
+
 The GUI requests a replay URL from camera A. When that asynchronous request finishes, it takes credentials from whichever camera is then selected. Switching to camera B during the lookup can send B’s password to A, even when both devices return legitimate URLs. Capture the originating session and discard the result if that session changes before playback starts. [Replay lookup and playback](samples/OnvifLib.Gui/ViewModels/RecordingViewModel.cs#L303) · [Credential selection](samples/OnvifLib.Gui/ViewModels/MediaViewModel.cs#L262)
 
 ### FIND-004 Restarting playback can write past the native bitmap

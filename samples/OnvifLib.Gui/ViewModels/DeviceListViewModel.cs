@@ -74,7 +74,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
     ? $"Selected — {device.DisplayName}"
     : "No camera selected — Add or Discover first";
 
-  /// <summary>Raised when the selected row changes, including a re-click of the same row.</summary>
+  /// <summary>Raised when the selected row or its connection changes, including a re-click of the same row.</summary>
   public event Action<DeviceEntry?>? SelectionCommitted;
 
   partial void OnSelectedChanged(DeviceEntry? value)
@@ -279,7 +279,6 @@ public sealed partial class DeviceListViewModel : ObservableObject
     device.WantConnected = false;
     device.EverConnected = false;
     await DisconnectAsync(device).ConfigureAwait(true);
-    SelectionCommitted?.Invoke(device);
   }
 
   private bool CanDisconnect() => Selected?.WantConnected == true;
@@ -367,6 +366,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
     DisconnectSelectedCommand.NotifyCanExecuteChanged();
     ConnectCommand.NotifyCanExecuteChanged();
+    if (ReferenceEquals(device, Selected)) SelectionCommitted?.Invoke(device);
   }
 
   [RelayCommand(CanExecute = nameof(CanRemove))]

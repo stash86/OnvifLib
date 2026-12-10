@@ -16,6 +16,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
   private int _bindGeneration;
   private bool _restoring;
   private bool _binding;
+  private bool _shuttingDown;
 
   public MainWindowViewModel()
   {
@@ -211,13 +212,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
   private async Task BindSelectionAsync(DeviceEntry? device)
   {
-    if (_restoring) return;
+    if (_restoring || _shuttingDown) return;
 
     var generation = ++_bindGeneration;
     var session = device?.Session;
+    // Other tabs can take time to shut down. Detach archive playback as soon as selection changes.
+    if (!ReferenceEquals(Recording.Session, session)) Recording.SetSession(null);
 
     foreach (var tab in Tabs.Where(t => t.IsSessionScoped))
+    {
       await tab.ShutdownAsync();
+      if (generation != _bindGeneration) return;
+    }
 
     await Video.StopInternalAsync();
 
@@ -296,6 +302,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
   /// <summary>Called from the application's shutdown handler before the process exits.</summary>
   public async Task ShutdownAsync()
   {
+    _shuttingDown = true;
+    _bindGeneration++;
+    Recording.SetSession(null);
     SaveSettings();
     await Video.DisposeAsync();
     await Replay.DisposeAsync();

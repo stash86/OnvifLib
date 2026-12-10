@@ -260,7 +260,8 @@ public partial class Camera
     cam.InitTask = cam.InitAsync(); // start initialization in the background
     return cam;
   }
-  private Camera(
+  // Construction is local. Create starts network discovery once the camera is fully configured.
+  internal Camera(
     string ip, int port, string username, string password, double timeout, IOnvifLogger? logger,
     string url, MediaCredentialPolicy mediaCredentials)
   {

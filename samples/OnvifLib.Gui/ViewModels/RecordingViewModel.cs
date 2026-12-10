@@ -18,6 +18,7 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   : TabViewModelBase("Profile G", runner, logger)
 {
   private CancellationTokenSource? _searchCancellation;
+  private int _replayGeneration;
 
   public ObservableCollection<OnvifEdgeRecordingConfiguration> Recordings { get; } = [];
   public ObservableCollection<OnvifEdgeRecordingJob> Jobs { get; } = [];
@@ -73,6 +74,7 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
 
   protected override void OnCleared()
   {
+    _replayGeneration++;
     _searchCancellation?.Cancel();
     Recordings.Clear();
     Jobs.Clear();
@@ -88,6 +90,7 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
 
   public override async Task ShutdownAsync()
   {
+    _replayGeneration++;
     _searchCancellation?.Cancel();
     if (Video is not null) await Video.StopInternalAsync();
   }
@@ -297,19 +300,24 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
       return;
     }
 
-    var label = ReplayLabel;
-    // Always fetched fresh. Replay URIs are frequently single-use, so there is deliberately no
-    // path in this app that plays a cached one.
     var transport = Transport;
+    await ResolveAndPlayReplayAsync(session, ReplayLabel, () => replay.GetReplayUriAsync(token, transport), video.PlayUriAsync);
+  }
+
+  internal async Task ResolveAndPlayReplayAsync(CameraSession session, string label, Func<Task<string>> resolveUri, Func<string, Task> play)
+  {
+    // A still-connected camera can be selected again before its old single-use URI arrives.
+    // Each request belongs to the selection that started it, even if the session is reused.
+    var generation = _replayGeneration;
     var (ok, uri) = await Runner.RunAsync($"GetReplayUri [{label}]", async () =>
     {
-      var reported = await replay.GetReplayUriAsync(token, transport);
+      var reported = await resolveUri();
       return RtspCredentials.ForCamera(reported, session.Camera);
     });
-    if (!ok || uri is null || !ReferenceEquals(session, Session)) return;
+    if (!ok || uri is null || generation != _replayGeneration || !ReferenceEquals(session, Session)) return;
 
     ReplayUri = RtspCredentials.Mask(uri);
-    await video.PlayUriAsync(uri);
+    await play(uri);
   }
 
   private string? RecordingTokenForReplay =>
