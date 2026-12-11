@@ -18,29 +18,58 @@ public sealed class SnapshotLoop : IAsyncDisposable
   public bool IsRunning => _loop is { IsCompleted: false };
 
   public void Start(int intervalMs, Func<Task<ImageResult?>> fetch, Action<ImageResult?> onFrame, Action<Exception> onError)
+    => Start(intervalMs, fetch, (frame, _) =>
+    {
+      onFrame(frame);
+      return Task.CompletedTask;
+    }, onError);
+
+  internal void Start(int intervalMs, Func<Task<ImageResult?>> fetch,
+    Func<ImageResult?, CancellationToken, Task> onFrame, Action<Exception> onError)
   {
     Stop();
+    var previous = _cancellation;
+    var previousLoop = _loop;
 
     var cancellation = new CancellationTokenSource();
     _cancellation = cancellation;
+    var token = cancellation.Token;
 
     // On the pool for the same reason every other library call is: OnvifLib never calls
     // ConfigureAwait(false), so a loop started on the dispatcher would marshal each of its
     // internal continuations back through the UI thread.
     _loop = Task.Run(async () =>
     {
-      using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(intervalMs));
       try
       {
-        while (await timer.WaitForNextTickAsync(cancellation.Token).ConfigureAwait(false))
+        // Stop cannot interrupt a caller's in-flight fetch. A restarted poll waits
+        // for it to release its frame before issuing the next request.
+        using (previous)
         {
-          ImageResult? frame = null;
-          try { frame = await fetch().ConfigureAwait(false); }
+          if (previousLoop != null)
+          {
+            try { await previousLoop.ConfigureAwait(false); }
+            catch (Exception ex) { await Dispatcher.UIThread.InvokeAsync(() => onError(ex)); }
+          }
+        }
+        token.ThrowIfCancellationRequested();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(intervalMs));
+        while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+        {
+          try
+          {
+            var frame = await fetch().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            // Await the decoder and display callback. Posting here lets a fast camera
+            // queue a full image for every tick while the UI is busy.
+            await Dispatcher.UIThread.InvokeAsync<Task>(() => onFrame(frame, token),
+              DispatcherPriority.Default, token).GetTask().Unwrap().ConfigureAwait(false);
+          }
           catch (OperationCanceledException) { break; }
-          catch (Exception ex) { Dispatcher.UIThread.Post(() => onError(ex)); continue; }
-
-          if (cancellation.IsCancellationRequested) break;
-          Dispatcher.UIThread.Post(() => onFrame(frame));
+          catch (Exception ex)
+          {
+            await Dispatcher.UIThread.InvokeAsync(() => onError(ex), DispatcherPriority.Default, token);
+          }
         }
       }
       catch (OperationCanceledException) { /* the expected way out */ }
@@ -54,14 +83,16 @@ public sealed class SnapshotLoop : IAsyncDisposable
   /// </summary>
   public async ValueTask DisposeAsync()
   {
-    _cancellation?.Cancel();
-    if (_loop is { } loop)
-    {
-      try { await loop.ConfigureAwait(false); }
-      catch (OperationCanceledException) { }
-    }
-    _cancellation?.Dispose();
+    var cancellation = _cancellation;
+    var loop = _loop;
     _cancellation = null;
     _loop = null;
+    cancellation?.Cancel();
+    try
+    {
+      if (loop != null) await loop.ConfigureAwait(false);
+    }
+    catch (OperationCanceledException) { }
+    finally { cancellation?.Dispose(); }
   }
 }

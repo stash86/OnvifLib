@@ -618,41 +618,44 @@ public sealed partial class DeviceListViewModel : ObservableObject
     {
       while (await timer.WaitForNextTickAsync(cancellation).ConfigureAwait(false))
       {
-        DeviceEntry[] connected = [];
-        await Dispatcher.UIThread.InvokeAsync(() =>
-          connected = Devices.Where(d => d.Session?.Media is not null).ToArray());
+        var connected = await Dispatcher.UIThread.InvokeAsync(() =>
+          Devices.Where(d => d.Session?.Media is not null)
+            .Select(d => (Device: d, Session: d.Session!, Address: d.AddressText)).ToArray());
 
-        foreach (var device in connected)
+        foreach (var (device, session, address) in connected)
         {
           if (cancellation.IsCancellationRequested) return;
-          if (device.Session?.Media is not { } media) continue;
 
           ImageResult? image = null;
-          try { image = await media.GetImage().ConfigureAwait(false); }
-          catch (Exception ex) { _logger.Warning($"thumbnail {device.AddressText}: {ex.Message}"); }
+          try { image = await session.Media!.GetImage().ConfigureAwait(false); }
+          catch (Exception ex) { _logger.Warning($"thumbnail {address}: {ex.Message}"); }
 
+          if (cancellation.IsCancellationRequested) return;
           if (image?.Data is not { Length: > 0 }) continue;
           if (image.MimeType is { Length: > 0 } mime && !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
             continue;
 
-          Bitmap? bitmap = null;
+          Bitmap? bitmap;
           try
           {
-            using var stream = new MemoryStream(image.Data, writable: false);
-            bitmap = new Bitmap(stream);
+            bitmap = SnapshotBitmap.Decode(image.Data, thumbnail: true);
           }
           catch (Exception ex)
           {
-            _logger.Warning($"thumbnail decode {device.AddressText}: {ex.Message}");
+            _logger.Warning($"thumbnail decode {address}: {ex.Message}");
             continue;
           }
 
-          var captured = bitmap;
-          await Dispatcher.UIThread.InvokeAsync(() =>
+          try
           {
-            if (device.Session is null) captured.Dispose();
-            else device.SetThumbnail(captured);
-          });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+              if (cancellation.IsCancellationRequested || !ReferenceEquals(device.Session, session)) return;
+              device.SetThumbnail(bitmap);
+              bitmap = null;
+            });
+          }
+          finally { bitmap?.Dispose(); }
         }
       }
     }

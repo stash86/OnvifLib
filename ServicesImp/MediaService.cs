@@ -283,6 +283,7 @@ namespace OnvifLib
     // pools and cookie jars specific to both the login and the exact HTTP origin.
     private static readonly ConcurrentDictionary<(string Scheme, string Host, int Port, string User, string Password), HttpClient> _imageClients = new();
     private static readonly HttpClient _anonymousImageClient = new(CreateImageHandler(null));
+    internal const int MaxSnapshotBytes = 16 * 1024 * 1024;
 
     internal static SocketsHttpHandler CreateImageHandler(NetworkCredential? credentials) => new()
     {
@@ -294,10 +295,12 @@ namespace OnvifLib
     };
 
     /// <summary>Fetches an explicitly selected HTTP(S) URL. Only its original origin may use the supplied credentials.</summary>
+    /// <exception cref="HttpRequestException">The HTTP request failed or the snapshot exceeds 16 MiB.</exception>
     public static Task<ImageResult> DownloadImageAsync(string url, string username, string password, IOnvifLogger? logger = null)
       => FetchImageAsync(url, username, password, null, logger);
 
     /// <summary>Fetches a camera-supplied snapshot. Origins outside the caller's policy are contacted anonymously.</summary>
+    /// <exception cref="HttpRequestException">The HTTP request failed or the snapshot exceeds 16 MiB.</exception>
     public static Task<ImageResult> DownloadImageAsync(
       string url, string username, string password, MediaCredentialPolicy credentialPolicy, IOnvifLogger? logger)
       => FetchImageAsync(url, username, password, credentialPolicy ?? throw new ArgumentNullException(nameof(credentialPolicy)), logger);
@@ -316,8 +319,10 @@ namespace OnvifLib
     }
 
     internal static async Task<ImageResult> ReadSnapshotAsync(Uri destination, MediaCredentialPolicy policy,
-      Func<Uri, HttpClient> authenticatedClient, HttpClient anonymousClient, IOnvifLogger? logger)
+      Func<Uri, HttpClient> authenticatedClient, HttpClient anonymousClient, IOnvifLogger? logger,
+      int maxBytes = MaxSnapshotBytes)
     {
+      ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
       // Cover redirects and body reads with the same overall timeout as a single HttpClient GET.
       using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(100));
       for (var redirects = 0; ; redirects++)
@@ -329,7 +334,7 @@ namespace OnvifLib
           destination = new UriBuilder(destination) { Host = destination.IdnHost, UserName = "", Password = "" }.Uri;
         }
         var client = authorized ? authenticatedClient(destination) : anonymousClient;
-        using var response = await client.GetAsync(destination, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var response = await client.GetAsync(destination, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
         if (response.StatusCode is HttpStatusCode.MultipleChoices or HttpStatusCode.MovedPermanently or HttpStatusCode.Found
             or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect
             && response.Headers.Location is { } location)
@@ -352,9 +357,33 @@ namespace OnvifLib
           logger?.Error(message);
           throw new HttpRequestException(message, null, response.StatusCode);
         }
+        HttpRequestException SizeLimitExceeded()
+        {
+          var origin = destination.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+          var message = $"ONVIF snapshot download from {origin} exceeded the {maxBytes}-byte limit (HTTP {(int)response.StatusCode}).";
+          logger?.Error(message);
+          return new HttpRequestException(message, null, response.StatusCode);
+        }
+
+        if (response.Content.Headers.ContentLength > maxBytes)
+          throw SizeLimitExceeded();
+
         var mime = response.Content.Headers.ContentType?.MediaType;
-        var data = await response.Content.ReadAsByteArrayAsync(timeout.Token);
-        return new ImageResult { Data = data, Extension = GetExtensionFromMime(mime), MimeType = mime };
+        var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        byte[] buffer = new byte[16 * 1024];
+        using var data = new MemoryStream(Math.Min(buffer.Length, maxBytes));
+        while (true)
+        {
+          // Length can be absent or understated. One extra byte distinguishes an
+          // exactly-full snapshot from an oversized one without retaining the excess.
+          long remaining = maxBytes - data.Length;
+          int requested = (int)Math.Min(buffer.Length, remaining + 1);
+          int read = await input.ReadAsync(buffer.AsMemory(0, requested), timeout.Token).ConfigureAwait(false);
+          if (read == 0) break;
+          if (read > remaining) throw SizeLimitExceeded();
+          data.Write(buffer, 0, read);
+        }
+        return new ImageResult { Data = data.ToArray(), Extension = GetExtensionFromMime(mime), MimeType = mime };
       }
     }
     public async Task<ImageResult?> GetImage()

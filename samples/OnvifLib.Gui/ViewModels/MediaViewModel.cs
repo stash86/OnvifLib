@@ -14,6 +14,7 @@ namespace OnvifLib.Gui.ViewModels;
 public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
 {
   private readonly SnapshotLoop _snapshots = new();
+  private int _snapshotGeneration;
   private bool _loading;
 
   public MediaViewModel(OperationRunner runner, UiLogger logger) : base("Media", runner, logger)
@@ -149,6 +150,7 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
 
   protected override void OnCleared()
   {
+    _snapshotGeneration++;
     _loading = true;
     StopLive();
     Profiles.Clear();
@@ -168,6 +170,8 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
 
   public override async Task ShutdownAsync()
   {
+    // Shutdown can leave Session set while an in-flight manual download or decode finishes.
+    _snapshotGeneration++;
     await _snapshots.DisposeAsync();
     IsLive = false;
     SetFrame(null);
@@ -278,10 +282,11 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
   [RelayCommand]
   private async Task SnapshotAsync()
   {
-    if (Session?.Media is not { } media) return;
+    if (Session is not { Media: { } media } session) return;
 
+    var generation = _snapshotGeneration;
     var (ok, image) = await Runner.RunAsync("GetImage", media.GetImage);
-    if (!ok) return;
+    if (!ok || !IsCurrentSnapshot(session, generation)) return;
 
     if (image is null)
     {
@@ -292,7 +297,7 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
       return;
     }
 
-    ApplyFrame(image);
+    await ApplyFrameAsync(image, session, generation);
   }
 
   [RelayCommand]
@@ -300,25 +305,28 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
   {
     if (Session is not { } session || ManualSnapshotUrl is not { Length: > 0 } url) return;
 
+    var generation = _snapshotGeneration;
     var (ok, image) = await Runner.RunAsync("DownloadImage",
       () => MediaService.DownloadImageAsync(url, session.Camera.User, session.Camera.Password, session.Camera.MediaCredentials, Logger));
-    if (ok && image is not null && ReferenceEquals(session, Session)) ApplyFrame(image);
+    if (ok && image is not null) await ApplyFrameAsync(image, session, generation);
   }
 
   [RelayCommand]
   private void ToggleLive()
   {
     if (IsLive) { StopLive(); return; }
-    if (Session?.Media is not { } media) return;
+    if (Session is not { Media: { } media } session) return;
 
+    var generation = _snapshotGeneration;
     IsLive = true;
     _snapshots.Start(
       Math.Max(100, SnapshotIntervalMs),
       media.GetImage,
-      frame =>
+      async (frame, cancellation) =>
       {
+        if (cancellation.IsCancellationRequested || !IsCurrentSnapshot(session, generation)) return;
         if (frame is null) { SnapshotInfo = "GetImage returned null — see the Log tab"; return; }
-        ApplyFrame(frame);
+        await ApplyFrameAsync(frame, session, generation, cancellation);
       },
       ex => Logger.Error(DiagnosticUrls.Redact($"snapshot poll failed: {ex}")));
   }
@@ -329,8 +337,12 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
     IsLive = false;
   }
 
-  private void ApplyFrame(ImageResult image)
+  private bool IsCurrentSnapshot(CameraSession session, int generation) =>
+    generation == _snapshotGeneration && ReferenceEquals(session, Session);
+
+  private async Task ApplyFrameAsync(ImageResult image, CameraSession session, int generation, CancellationToken cancellation = default)
   {
+    if (cancellation.IsCancellationRequested || !IsCurrentSnapshot(session, generation)) return;
     // Some cameras answer a snapshot request with an HTML error page and HTTP 200, which would
     // otherwise reach the Bitmap constructor and throw somewhere far less informative.
     if (image.MimeType is { Length: > 0 } mime && !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
@@ -339,17 +351,23 @@ public sealed partial class MediaViewModel : TabViewModelBase, IAsyncDisposable
       return;
     }
 
+    Bitmap? bitmap = null;
     try
     {
-      using var stream = new MemoryStream(image.Data, writable: false);
-      SetFrame(new Bitmap(stream));
+      bitmap = await Task.Run(() => SnapshotBitmap.Decode(image.Data, thumbnail: false), cancellation);
+      if (cancellation.IsCancellationRequested || !IsCurrentSnapshot(session, generation)) return;
+      SetFrame(bitmap);
+      bitmap = null;
       SnapshotInfo = $"{image.Data.Length:N0} bytes, {image.MimeType ?? "unknown type"}, extension {image.Extension ?? "?"}";
     }
+    catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
     catch (Exception ex)
     {
-      SnapshotInfo = $"the payload did not decode as an image: {ex.Message}";
       Logger.Warning(DiagnosticUrls.Redact($"snapshot decode failed: {ex}"));
+      if (!cancellation.IsCancellationRequested && IsCurrentSnapshot(session, generation))
+        SnapshotInfo = $"the payload did not decode as an image: {ex.Message}";
     }
+    finally { bitmap?.Dispose(); }
   }
 
   /// <summary>

@@ -141,6 +141,8 @@ var camera = Camera.Create("192.168.1.64", 80, "admin", "secret", 15, null, null
 camera-supplied snapshot URL that you fetch yourself, pass the policy to
 `MediaService.DownloadImageAsync(url, camera.User, camera.Password, camera.MediaCredentials, logger: null)`.
 The overload without a policy treats the initial URL as a destination you explicitly chose.
+Snapshot downloads accept up to 16 MiB. For larger responses, `DownloadImageAsync` throws
+`HttpRequestException` and `GetImage()` logs the failure and returns `null`.
 
 To find cameras rather than address one directly:
 

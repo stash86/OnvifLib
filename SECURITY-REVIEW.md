@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-006 and FIND-009.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-007 and FIND-009.
 
 ## Highest priority findings
 
@@ -46,7 +46,9 @@ At the reviewed commit, the library accepted HTTPS addresses but constructed an 
 
 ### FIND-007 Automatic thumbnails can exhaust client memory
 
-The snapshot downloader buffers the entire HTTP response before checking its type. The GUI then decodes thumbnails without a pixel limit. A camera can consume substantial client memory during automatic polling, even if the user never opens the Snapshot tab. Limit both the bytes read and the decoded image dimensions. Apply the byte limit to error responses as well. [Snapshot downloader](ServicesImp/MediaService.cs#L295) · [Thumbnail polling and decoding](samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L510) · [.NET buffering behavior](https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclient.getasync?view=net-10.0)
+**Fixed after the reviewed commit.** The downloader enforces a 16 MiB limit as it reads and skips HTTP error and redirect bodies. The GUI checks the image dimensions before decoding thumbnails or previews. Each side may be at most 8,192 pixels and the image may contain at most 33,554,432 pixels. [Download tests](tests/OnvifLib.Tests/SnapshotCredentialTests.cs) · [Image dimension tests](tests/OnvifLib.Tests/SnapshotBitmapTests.cs)
+
+At the reviewed commit, an oversized response or an image that expanded to a large bitmap could exhaust memory during automatic thumbnail polling, even with the Snapshot tab closed. [Original downloader](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/ServicesImp/MediaService.cs#L295) · [Original thumbnail decoder](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/samples/OnvifLib.Gui/ViewModels/DeviceListViewModel.cs#L510)
 
 ### FIND-008 The CLI can save a non-image as a snapshot
 

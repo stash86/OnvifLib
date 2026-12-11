@@ -146,7 +146,9 @@ binary in the release packages is a separate LGPL program; this sample stays MIT
 JPEG **snapshots** remain available on the Media tab (polled, never overlapping).
 `MediaService.GetImage()` still has no profile token — it always uses the first profile. The URL
 box next to it calls `MediaService.DownloadImageAsync` so any other snapshot URI can still be
-fetched. Thumbnails in the device list use the same JPEG path, not a second live decoder.
+fetched. Snapshots can be up to 16 MiB, with at most 8,192 pixels on either side and
+33,554,432 pixels in total. The device list keeps a thumbnail up to 192 pixels on its longest
+side. The Snapshot tab keeps the accepted image at its original resolution.
 
 An **external player** (VLC / ffplay / mpv) is still offered on the Media tab as a fallback. The
 default differs by platform for an empirical reason: **the VLC packaged for current Debian and

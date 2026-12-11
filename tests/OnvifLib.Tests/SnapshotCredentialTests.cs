@@ -112,8 +112,75 @@ public class SnapshotCredentialTests
     Assert.NotNull(authenticated.Credentials);
   }
 
+  [Theory]
+  [InlineData(null)]
+  [InlineData(8)]
+  public async Task SnapshotExactlyAtTheLimitPreservesItsBytes(int? contentLength)
+  {
+    byte[] image = [0xff, 0xd8, 0, 1, 2, 3, 0xff, 0xd9];
+    var body = new ObservedBody(image);
+    var result = await DownloadAsync(new Uri(Camera, "/exact"), [], _ => ResponseWithBody(body, contentLength),
+      maxBytes: image.Length);
+
+    Assert.Equal(image, result.Data);
+    Assert.Equal((long)image.Length, body.PositionAtDisposal);
+    Assert.True(body.ReadWithDeadline);
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData(1)]
+  public async Task StreamedSnapshotStopsAtTheFirstExcessByte(int? contentLength)
+  {
+    const int limit = 8;
+    var body = new ObservedBody(new byte[32]);
+    var url = new Uri(Camera, "/large?signature=fixture-snapshot-signature");
+    var logger = new CaptureErrors();
+    var failure = await Assert.ThrowsAsync<HttpRequestException>(() =>
+      DownloadAsync(url, [], _ => ResponseWithBody(body, contentLength), logger, maxBytes: limit));
+
+    Assert.Equal((long)limit + 1, body.PositionAtDisposal);
+    Assert.DoesNotContain("fixture-snapshot-signature", failure.ToString());
+    Assert.All(logger.Errors, message => Assert.DoesNotContain("fixture-snapshot-signature", message));
+  }
+
+  [Fact]
+  public async Task DeclaredOversizedSnapshotIsRejectedBeforeReading()
+  {
+    var body = new ObservedBody([1]);
+    using var client = new HttpClient(new ReplyHandler(_ => ResponseWithBody(body, MediaService.MaxSnapshotBytes + 1)));
+    await Assert.ThrowsAsync<HttpRequestException>(() =>
+      MediaService.ReadSnapshotAsync(new Uri(Camera, "/large"), _policy, _ => client, client, null));
+
+    Assert.Equal(0L, body.PositionAtDisposal);
+  }
+
+  [Theory]
+  [InlineData(null)]
+  [InlineData(32)]
+  public async Task RedirectAndErrorBodiesAreDisposedUnread(int? contentLength)
+  {
+    var redirectBody = new ObservedBody(new byte[32]);
+    var errorBody = new ObservedBody(new byte[32]);
+    var requests = new List<(Uri Destination, bool Authenticated)>();
+    var failure = await Assert.ThrowsAsync<HttpRequestException>(() => DownloadAsync(new Uri(Camera, "/start"), requests, uri =>
+    {
+      if (uri.AbsolutePath == "/denied")
+        return ResponseWithBody(errorBody, contentLength, HttpStatusCode.Forbidden);
+      var redirect = ResponseWithBody(redirectBody, contentLength, HttpStatusCode.Found);
+      redirect.Headers.Location = new Uri("/denied", UriKind.Relative);
+      return redirect;
+    }, maxBytes: 8));
+
+    Assert.Equal(HttpStatusCode.Forbidden, failure.StatusCode);
+    Assert.Equal(2, requests.Count);
+    Assert.Equal(0L, redirectBody.PositionAtDisposal);
+    Assert.Equal(0L, errorBody.PositionAtDisposal);
+  }
+
   private async Task<ImageResult> DownloadAsync(Uri destination, List<(Uri Destination, bool Authenticated)> requests,
-    Func<Uri, HttpResponseMessage> respond, IOnvifLogger? logger = null, MediaCredentialPolicy? policy = null)
+    Func<Uri, HttpResponseMessage> respond, IOnvifLogger? logger = null, MediaCredentialPolicy? policy = null,
+    int maxBytes = MediaService.MaxSnapshotBytes)
   {
     using var authenticated = new HttpClient(new ReplyHandler(uri =>
     {
@@ -125,7 +192,42 @@ public class SnapshotCredentialTests
       requests.Add((uri, false));
       return respond(uri);
     }));
-    return await MediaService.ReadSnapshotAsync(destination, policy ?? _policy, _ => authenticated, anonymous, logger);
+    return await MediaService.ReadSnapshotAsync(destination, policy ?? _policy, _ => authenticated, anonymous, logger, maxBytes);
+  }
+
+  private static HttpResponseMessage ResponseWithBody(ObservedBody body, int? contentLength,
+    HttpStatusCode status = HttpStatusCode.OK)
+  {
+    var response = new HttpResponseMessage(status) { Content = new StreamContent(body) };
+    response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+    response.Content.Headers.ContentLength = contentLength;
+    return response;
+  }
+
+  private sealed class ObservedBody(byte[] bytes) : MemoryStream(bytes, writable: false)
+  {
+    // Like a network stream, this body cannot supply a length to StreamContent.
+    public override bool CanSeek => false;
+    public long? PositionAtDisposal { get; private set; }
+    public bool ReadWithDeadline { get; private set; }
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+      ReadWithDeadline |= cancellationToken.CanBeCanceled;
+      return base.ReadAsync(buffer, cancellationToken);
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+      ReadWithDeadline |= cancellationToken.CanBeCanceled;
+      return base.ReadAsync(buffer, offset, count, cancellationToken);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+      if (disposing && CanRead) PositionAtDisposal = Position;
+      base.Dispose(disposing);
+    }
   }
 
   private static HttpResponseMessage Image()
