@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-005 and FIND-009.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-006 and FIND-009.
 
 ## Highest priority findings
 
@@ -40,7 +40,9 @@ At the reviewed commit, creating a camera user or changing its password with Deb
 
 ### FIND-006 SOAP uses an HTTP-only transport
 
-The library accepts an HTTPS address, but always constructs an HTTP transport binding. An HTTPS endpoint therefore cannot use the documented secure connection. On HTTP, the library can retry with Basic authentication, exposing the reusable password to a network observer. Select the transport from the endpoint scheme and make plaintext Basic an explicit compatibility choice. [Address selection](Camera.cs#L232) · [Binding construction](CustomBindingProvider.cs#L98) · [Authentication retry](Camera.cs#L486)
+**Fixed after the reviewed commit.** SOAP uses the transport specified by each endpoint URL, including advertised services and event pull points. Basic authentication over HTTP requires an explicit opt-in for the selected HTTP host and port, even if a previous connection used Basic there. [Connection examples](README.md#quick-start) · [SOAP transport tests](tests/OnvifLib.Tests/SoapTransportTests.cs)
+
+At the reviewed commit, the library accepted HTTPS addresses but constructed an HTTP binding, preventing TLS connections. On HTTP, an authentication challenge could trigger a Basic retry and expose the reusable camera password to a network observer. [Original binding construction](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/CustomBindingProvider.cs#L98) · [Original authentication retry](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/Camera.cs#L486)
 
 ### FIND-007 Automatic thumbnails can exhaust client memory
 

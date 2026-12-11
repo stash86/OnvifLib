@@ -146,6 +146,7 @@ public sealed class AppSettings
       Ip = d.Ip,
       Port = d.Port,
       Xaddr = d.Xaddr,
+      AllowPlaintextBasic = d.AllowPlaintextBasic,
       ApprovedMediaOrigins = d.ApprovedMediaOrigins,
       User = d.User,
       DisplayName = d.DisplayName,

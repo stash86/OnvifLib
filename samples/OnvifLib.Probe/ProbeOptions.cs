@@ -45,6 +45,7 @@ public sealed class ProbeOptions
   public string Password { get; private set; } = Defaults.Password;
   public double TimeoutSeconds { get; private set; } = Defaults.TimeoutSeconds;
   public string? XAddr { get; private set; }
+  public bool AllowPlaintextBasic { get; private set; }
 
   /// <summary>Enables the reversible writes described in the README. Never enables destructive calls.</summary>
   public bool AllowWrites { get; private set; }
@@ -122,6 +123,7 @@ public sealed class ProbeOptions
           if (!Next(args, ref i, out var ds) || !double.TryParse(ds, out var dv) || dv <= 0) { error = "--discovery-timeout requires a positive number of seconds"; return null; }
           o.DiscoveryTimeoutSeconds = dv; break;
 
+        case "--allow-plaintext-basic": o.AllowPlaintextBasic = true; break;
         case "--allow-writes": o.AllowWrites = true; break;
         case "--allow-relay": o.AllowRelay = true; o.AllowWrites = true; break;
         case "--verbose": o.Verbose = true; break;
@@ -198,6 +200,8 @@ public sealed class ProbeOptions
       --password <pw>      ONVIF_PASSWORD    password
       --timeout <sec>      ONVIF_TIMEOUT     per-call timeout baked into the binding (default 15)
       --xaddr <url>        ONVIF_XADDR       full device_service URL, for non-standard paths
+      --allow-plaintext-basic                allow a SOAP Basic password over unencrypted HTTP
+                                             for the target camera only (excludes range scans)
 
     WHAT IT MAY DO
       --allow-writes       also run reversible writes (PTZ nudge + return, temporary preset,

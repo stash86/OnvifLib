@@ -245,25 +245,41 @@ public partial class Camera
   public static Camera Create(
     string ip, int port, string username, string password,
     double timeout = 15, IOnvifLogger? logger = null, string? xaddr = null)
-    => Create(ip, port, username, password, timeout, logger, xaddr, new MediaCredentialPolicy(CreateUrl(ip, port, xaddr)));
+    => Create(ip, port, username, password, allowPlaintextBasic: false, timeout, logger, xaddr);
+
+  /// <summary>Allows HTTP Basic authentication for a legacy camera when explicitly enabled.
+  /// Anyone able to observe that HTTP connection can read the password. The permission
+  /// applies to the configured HTTP origin, including its port.</summary>
+  public static Camera Create(
+    string ip, int port, string username, string password, bool allowPlaintextBasic,
+    double timeout = 15, IOnvifLogger? logger = null, string? xaddr = null)
+    => Create(ip, port, username, password, timeout, logger, xaddr,
+      new MediaCredentialPolicy(CreateUrl(ip, port, xaddr)), allowPlaintextBasic);
 
   /// <summary>Starts discovery with media origins already approved for the chosen device address.</summary>
   public static Camera Create(
     string ip, int port, string username, string password, double timeout, IOnvifLogger? logger, string? xaddr,
     MediaCredentialPolicy mediaCredentials)
+    => Create(ip, port, username, password, timeout, logger, xaddr, mediaCredentials, allowPlaintextBasic: false);
+
+  /// <summary>Starts discovery with the supplied media policy. Enable plaintext Basic
+  /// only for an HTTP camera that requires sending its reusable password in the clear.</summary>
+  public static Camera Create(
+    string ip, int port, string username, string password, double timeout, IOnvifLogger? logger, string? xaddr,
+    MediaCredentialPolicy mediaCredentials, bool allowPlaintextBasic)
   {
     ArgumentNullException.ThrowIfNull(mediaCredentials);
     var url = CreateUrl(ip, port, xaddr);
     if (!Uri.TryCreate(url, UriKind.Absolute, out var endpoint) || !mediaCredentials.IsForCamera(endpoint))
       throw new ArgumentException("The media credential policy belongs to a different camera endpoint.", nameof(mediaCredentials));
-    var cam = new Camera(ip, port, username, password, timeout, logger, url, mediaCredentials);
+    var cam = new Camera(ip, port, username, password, timeout, logger, url, mediaCredentials, allowPlaintextBasic);
     cam.InitTask = cam.InitAsync(); // start initialization in the background
     return cam;
   }
   // Construction is local. Create starts network discovery once the camera is fully configured.
   internal Camera(
     string ip, int port, string username, string password, double timeout, IOnvifLogger? logger,
-    string url, MediaCredentialPolicy mediaCredentials)
+    string url, MediaCredentialPolicy mediaCredentials, bool allowPlaintextBasic = false)
   {
     _url = url;
     MediaCredentials = mediaCredentials;
@@ -274,7 +290,7 @@ public partial class Camera
     _logger = DiagnosticUrls.ForText(logger);
 
     _onvifClientFactory = new OnvifClientFactory(logger);
-    _bindingProvider = new CustomBindingProvider(timeout, cacheKey: _url);
+    _bindingProvider = new CustomBindingProvider(timeout, _url, allowPlaintextBasic);
     _serviceCache = CreateServiceCache();
   }
 
@@ -620,8 +636,14 @@ public partial class Camera
   /// </summary>
   private bool SwitchAuthScheme(Exception ex)
   {
-    if (_bindingProvider.TrySwitchToChallenged(ex))
+    if (_bindingProvider.TrySwitchToChallenged(ex, out var plaintextBasicBlocked))
       return true;
+
+    if (plaintextBasicBlocked)
+    {
+      _logger?.Warning("The camera requested HTTP Basic authentication over an unencrypted connection. Use an HTTPS address or explicitly allow plaintext Basic for this camera.");
+      return false;
+    }
 
     return !_bindingProvider.IsDigest && _bindingProvider.SwitchToDigest();
   }

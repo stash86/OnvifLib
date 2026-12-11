@@ -18,7 +18,7 @@ namespace OnvifLib
     protected OnvifServiceBase(string url, CustomBinding binding, string username, string password, string profile, Func<SecurityToken>? tokenFactory = null, IOnvifLogger? logger = null)
     {
       _url = url;
-      _binding = binding;
+      _binding = CustomBindingProvider.ForService(binding, url);
       _username = username;
       _password = password;
       _profile = profile;

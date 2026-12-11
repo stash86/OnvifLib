@@ -25,6 +25,7 @@ public sealed partial class DeviceEntry : ObservableObject
   [NotifyPropertyChangedFor(nameof(Key))]
   private int _port = 80;
   [ObservableProperty] private string? _xaddr;
+  internal bool AllowPlaintextBasic { get; set; }
   internal string[] ApprovedMediaOrigins { get; set; } = [];
   [ObservableProperty] private string _user = "admin";
   [ObservableProperty] private string _password = "";
@@ -106,6 +107,7 @@ public sealed partial class DeviceEntry : ObservableObject
     Ip = Ip,
     Port = Port,
     Xaddr = Xaddr,
+    AllowPlaintextBasic = AllowPlaintextBasic,
     ApprovedMediaOrigins = [.. ApprovedMediaOrigins],
     User = User,
     DisplayName = DisplayName,
@@ -118,6 +120,7 @@ public sealed partial class DeviceEntry : ObservableObject
     Ip = saved.Ip,
     Port = saved.Port,
     Xaddr = saved.Xaddr,
+    AllowPlaintextBasic = saved.AllowPlaintextBasic,
     ApprovedMediaOrigins = saved.ApprovedMediaOrigins is { } origins ? [.. origins] : [],
     User = saved.User,
     Password = saved.RememberPassword ? saved.Password : "",

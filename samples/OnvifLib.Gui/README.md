@@ -78,6 +78,12 @@ Discovering a saved camera again keeps its own login. **Add** uses the address, 
 you enter. The separate **IP range scan** uses the device editor’s credentials for the range you
 choose. A newly added scan result keeps that login for the session, with **Remember** off.
 
+To connect using TLS, enter the full `https://` device service URL in **XAddr**. If a legacy
+camera requires Basic authentication over HTTP, select that camera, disconnect it, enable
+**Allow unencrypted SOAP password (HTTP Basic)** and click **Connect**. Anyone who can observe
+that connection can read the password. This setting applies only to that camera's service origin.
+Changing the origin clears it. IP range scans use the default authentication policy.
+
 If your camera uses a separate media server or a custom RTSP port, select the camera and disconnect
 it. Open **Media access…**, enter one origin per line (for example `https://media.example.test:8443`
 or `rtsp://media.example.test:8554`), choose **Apply media access**, then reconnect. Each entry

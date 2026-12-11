@@ -18,7 +18,8 @@ namespace OnvifLib
       var clientInspector = new CustomMessageInspector(logger);
       var behavior = new CustomEndpointBehavior(clientInspector);
 
-      var client = (TClient)Activator.CreateInstance(typeof(TClient), binding, endpoint)!;
+      var serviceBinding = CustomBindingProvider.ForService(binding, endpoint.Uri.OriginalString);
+      var client = (TClient)Activator.CreateInstance(typeof(TClient), serviceBinding, endpoint)!;
 
       // Configure digest / username credentials on the client
       client.ClientCredentials.UserName.UserName = username;

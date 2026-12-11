@@ -53,6 +53,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
   [ObservableProperty] private string _password = "";
   [ObservableProperty] private bool _rememberPassword;
   [ObservableProperty] private string? _xaddr;
+  [ObservableProperty] private bool _allowPlaintextBasic;
   [ObservableProperty] private string _mediaOriginsText = "";
   [ObservableProperty] private string _mediaOriginsStatus = "";
   internal Func<string?>? SaveDeviceSettings { get; set; }
@@ -79,6 +80,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
 
   partial void OnSelectedChanged(DeviceEntry? value)
   {
+    AllowPlaintextBasic = value?.AllowPlaintextBasic ?? false;
     MediaOriginsText = value is null ? "" : string.Join(Environment.NewLine, value.ApprovedMediaOrigins);
     MediaOriginsStatus = "";
     if (value is not null)
@@ -463,6 +465,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
   {
     if (Selected is not { } device) return;
     SetDeviceAddress(device, Ip.Trim(), Port, BlankToNull(Xaddr));
+    if (device.CanEditMediaAccess) device.AllowPlaintextBasic = AllowPlaintextBasic;
     device.User = User;
     device.Password = Password;
     device.RememberPassword = RememberPassword;
@@ -480,8 +483,10 @@ public sealed partial class DeviceListViewModel : ObservableObject
         || (device.Xaddr != xaddr && !HasServiceOrigin(device, Camera.CreateUrl(ip, port, xaddr))))
     {
       device.ApprovedMediaOrigins = [];
+      device.AllowPlaintextBasic = false;
       if (ReferenceEquals(device, Selected))
       {
+        AllowPlaintextBasic = false;
         MediaOriginsText = "";
         MediaOriginsStatus = "";
       }

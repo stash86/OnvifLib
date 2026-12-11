@@ -47,6 +47,8 @@ namespace OnvifLib
 
     internal bool IsForCamera(Uri camera) => IsNetworkAddress(camera) && IsHttp(camera) && Origin(camera) == _camera;
 
+    internal static bool SameOrigin(Uri first, Uri second) => Origin(first) == Origin(second);
+
     private static bool IsHttp(Uri uri) => uri.Scheme is "http" or "https";
     private static bool IsRtsp(Uri uri) => uri.Scheme is "rtsp" or "rtsps";
     private static int StreamPort(string scheme) => scheme == "rtsps" ? 322 : 554;

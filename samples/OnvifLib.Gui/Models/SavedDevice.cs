@@ -8,6 +8,7 @@ public sealed class SavedDevice
   public string Ip { get; set; } = "";
   public int Port { get; set; } = 80;
   public string? Xaddr { get; set; }
+  public bool AllowPlaintextBasic { get; set; }
   public string[] ApprovedMediaOrigins { get; set; } = [];
   public string User { get; set; } = "admin";
   public string DisplayName { get; set; } = "";

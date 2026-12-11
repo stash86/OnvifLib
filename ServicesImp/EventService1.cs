@@ -92,8 +92,7 @@ namespace OnvifLib
       base(url, binding, username, password, profile, tokenFactory, logger)
     {
       _bindingTimeoutSeconds = binding.OpenTimeout.TotalSeconds;
-      var initialScheme = AuthSchemeCache.TryGet(url) ?? CustomBindingProvider.SchemeOf(binding);
-      _deviceBindingProvider = new CustomBindingProvider(_bindingTimeoutSeconds, initialScheme, url);
+      _deviceBindingProvider = CustomBindingProvider.ForEndpoint(_binding, url);
     }
 
     public static string[] GetSupportedWsdls()
@@ -151,11 +150,10 @@ namespace OnvifLib
       // scheme survives across re-subscribes that return the same address — but some cameras
       // mint a fresh URI per subscription, so rebuild the provider whenever the key changes
       // instead of pinning it to whatever URI the first subscription happened to return.
-      var pullCacheKey = subscriptionUri.ToString();
+      var pullCacheKey = subscriptionUri.OriginalString;
       if (_pullBindingProvider == null || _pullBindingProvider.CacheKey != pullCacheKey)
       {
-        var pullInitialScheme = AuthSchemeCache.TryGet(pullCacheKey) ?? _pullBindingProvider?.Scheme ?? _deviceBindingProvider.Scheme;
-        _pullBindingProvider = new CustomBindingProvider(_bindingTimeoutSeconds, pullInitialScheme, pullCacheKey);
+        _pullBindingProvider = CustomBindingProvider.ForEndpoint(_deviceBindingProvider.Current, pullCacheKey, _pullBindingProvider?.Scheme);
       }
 
       _pullClient = _onvifClientFactory.CreateClient<PullPointSubscriptionClient, PullPointSubscription>(

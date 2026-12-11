@@ -33,6 +33,11 @@ Configuration comes from three places, in order of priority:
 
 `--help` prints the full option list.
 
+Use `--xaddr https://camera.example.test/onvif/device_service` to connect over TLS.
+For a legacy camera that requires Basic authentication over HTTP, `--allow-plaintext-basic`
+permits the target camera's SOAP connection to send a reusable password in cleartext.
+The switch applies only to that camera. Range scans use the default authentication policy.
+
 ### Finding a camera first
 
 `--discovery` runs a WS-Discovery multicast probe before connecting, and needs no credentials:

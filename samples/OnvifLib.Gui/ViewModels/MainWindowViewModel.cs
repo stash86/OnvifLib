@@ -195,11 +195,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
   private async Task<CameraSession?> ConnectDeviceAsync(DeviceEntry device)
   {
     // Capture the login and its allowed destinations together, before the operation moves to a worker.
-    var target = (device.Ip, device.Port, device.User, device.Password, device.Xaddr, device.ApprovedMediaOrigins);
+    var target = (device.Ip, device.Port, device.User, device.Password, device.Xaddr, device.ApprovedMediaOrigins, device.AllowPlaintextBasic);
     var timeout = TimeoutSeconds;
     var logger = CaptureSoap ? _logger : null;
     var (ok, session) = await Runner.RunAsync($"Connect {device.AddressText}", () => CameraSession.ConnectAsync(
-      target.Ip, target.Port, target.User, target.Password, timeout, logger, target.Xaddr, target.ApprovedMediaOrigins));
+      target.Ip, target.Port, target.User, target.Password, timeout, logger, target.Xaddr, target.ApprovedMediaOrigins, target.AllowPlaintextBasic));
 
     if (!ok || session is null) return null;
     SaveSettings();

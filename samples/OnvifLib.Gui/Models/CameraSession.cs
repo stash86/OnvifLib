@@ -47,10 +47,10 @@ public sealed class CameraSession : IDisposable
 
   internal static async Task<CameraSession> ConnectAsync(
     string ip, int port, string user, string password, double timeoutSeconds,
-    IOnvifLogger? logger, string? xaddr, IReadOnlyList<string> approvedMediaOrigins)
+    IOnvifLogger? logger, string? xaddr, IReadOnlyList<string> approvedMediaOrigins, bool allowPlaintextBasic = false)
   {
     var policy = CreateMediaCredentials(Camera.CreateUrl(ip, port, xaddr), approvedMediaOrigins);
-    var camera = Camera.Create(ip, port, user, password, timeoutSeconds, logger, xaddr, policy);
+    var camera = Camera.Create(ip, port, user, password, timeoutSeconds, logger, xaddr, policy, allowPlaintextBasic);
 
     // Create returns immediately and discovers services in the background. InitTask does not
     // throw on failure — the library catches and resolves to null — so the real verdict is

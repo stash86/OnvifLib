@@ -73,7 +73,8 @@ dotnet add package OnvifLib
 using OnvifLib;
 
 // Create returns immediately and discovers the camera's services in the background.
-var camera = Camera.Create("192.168.1.64", 80, "admin", "secret");
+var camera = Camera.Create("camera.example.test", 443, "admin", "your-camera-password",
+    xaddr: "https://camera.example.test/onvif/device_service");
 await camera.InitTask;
 
 // A null service list means unreachable or unauthorized — Create itself never throws.
@@ -105,6 +106,21 @@ if (await camera.GetPtzService() is { } ptz)
     await ptz.StopAsync(profile.Token);
 }
 ```
+
+The `xaddr` scheme selects the SOAP transport. For HTTPS, the address must match the
+camera's TLS certificate and the client must trust it. Without an `xaddr`,
+the library uses HTTP. Anonymous access, HTTP Digest and WS-Security UsernameToken work with
+the default settings. Basic authentication is available by default over HTTPS.
+
+If a legacy camera requires HTTP Basic and cannot use HTTPS, enable it when connecting to
+that camera. Anyone who can observe this connection can recover the password.
+
+```csharp
+var camera = Camera.Create("192.168.1.64", 80, "admin", "your-camera-password", allowPlaintextBasic: true);
+```
+
+This permits plaintext Basic for SOAP requests to the selected HTTP host and port, including
+service and event pull-point paths there. IP range scans keep plaintext Basic disabled.
 
 Stream URIs come back as the camera reported them. Before passing the camera login to a player,
 check `camera.MediaCredentials.AllowsStream(uri)` with the parsed destination. By default, the

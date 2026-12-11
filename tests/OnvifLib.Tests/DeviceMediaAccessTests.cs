@@ -18,6 +18,49 @@ public class DeviceMediaAccessTests
   }
 
   [Fact]
+  public void PlaintextBasicRequiresASeparateOptInForEachCameraOrigin()
+  {
+    Assert.False(_devices.AllowPlaintextBasic);
+    _devices.AllowPlaintextBasic = true;
+    _devices.ApplyCommand.Execute(null);
+    var first = Assert.Single(_devices.Snapshot());
+    Assert.True(DeviceEntry.FromSaved(first).AllowPlaintextBasic);
+
+    _devices.AddOrUpdate("192.0.2.2", 80, null);
+    Assert.False(_devices.AllowPlaintextBasic);
+    _devices.Selected = _devices.Devices[0];
+    Assert.True(_devices.AllowPlaintextBasic);
+
+    _devices.Xaddr = "http://192.0.2.1/custom";
+    _devices.ApplyCommand.Execute(null);
+    Assert.True(_devices.Selected!.AllowPlaintextBasic);
+    _devices.Xaddr = "http://gateway.example.test/custom";
+    _devices.ApplyCommand.Execute(null);
+    Assert.False(_devices.Selected.AllowPlaintextBasic);
+    Assert.False(_devices.AllowPlaintextBasic);
+  }
+
+  [Fact]
+  public async Task ConnectUsesTheSelectedCamerasCurrentPlaintextBasicSetting()
+  {
+    var attempts = new List<bool>();
+    var logger = new UiLogger();
+    var devices = new DeviceListViewModel(new OperationRunner(logger), logger, device =>
+    {
+      attempts.Add(device.AllowPlaintextBasic);
+      return Task.FromResult<CameraSession?>(null);
+    });
+    devices.Load([new SavedDevice { Ip = "192.0.2.1" }], "", 80, "", "", false);
+
+    await devices.ConnectCommand.ExecuteAsync(null);
+    devices.AllowPlaintextBasic = true;
+    await devices.ConnectCommand.ExecuteAsync(null);
+    devices.AllowPlaintextBasic = false;
+    await devices.ConnectCommand.ExecuteAsync(null);
+    Assert.Equal(new[] { false, true, false }, attempts);
+  }
+
+  [Fact]
   public void ApprovalPersistsOnItsDeviceOnlyAndClearingItRevokesAccess()
   {
     _devices.MediaOriginsText = Recorder;
@@ -44,7 +87,7 @@ public class DeviceMediaAccessTests
     var file = Path.GetTempFileName();
     var settings = new AppSettings
     {
-      Devices = [new SavedDevice { Ip = "192.0.2.1", Password = "dummy-session-secret", ApprovedMediaOrigins = [Recorder] }],
+      Devices = [new SavedDevice { Ip = "192.0.2.1", Password = "dummy-session-secret", ApprovedMediaOrigins = [Recorder], AllowPlaintextBasic = true }],
     };
     try
     {
@@ -53,6 +96,7 @@ public class DeviceMediaAccessTests
       Assert.DoesNotContain("dummy-session-secret", json);
       var restored = Assert.Single(JsonSerializer.Deserialize<AppSettings>(json)!.Devices);
       Assert.Equal(Recorder, Assert.Single(restored.ApprovedMediaOrigins));
+      Assert.True(restored.AllowPlaintextBasic);
       settings.TimeoutSeconds = double.NaN;
       Assert.NotNull(settings.Save(file));
       Assert.Equal(json, File.ReadAllText(file));

@@ -60,6 +60,13 @@
                   ToolTip.Tip="{Binding RememberPasswordHint}" ToolTip.ShowOnDisabled="True" />
       </Grid>
 
+      <CheckBox IsChecked="{Binding AllowPlaintextBasic}" IsEnabled="{Binding Selected.CanEditMediaAccess, FallbackValue=False}"
+                AutomationProperties.Name="Allow unencrypted SOAP password (HTTP Basic)"
+                ToolTip.Tip="Select a camera and disconnect it to change this setting. Anyone observing the connection can read its password."
+                ToolTip.ShowOnDisabled="True">
+        <TextBlock Text="Allow unencrypted SOAP password (HTTP Basic)" TextWrapping="Wrap" />
+      </CheckBox>
+
       <WrapPanel>
         <Button Content="Connect" Command="{Binding ConnectCommand}" Margin="0,0,8,4"
                 ToolTip.Tip="Connect the selected camera. Clicking a camera in the list does the same." />

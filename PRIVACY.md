@@ -4,7 +4,7 @@ Applies to **OnvifLib.Gui**, the desktop ONVIF camera manager published from thi
 (GitHub Releases, the WiX MSI, the winget package `treealarm.OnvifLib.Gui` and the snap
 `onviflib-gui`), and to the **OnvifLib** .NET library it is built on.
 
-Last updated December 10, 2026.
+Last updated December 11, 2026.
 
 ## Summary
 
@@ -23,6 +23,7 @@ Last updated December 10, 2026.
 | Camera usernames | You type them in | Held in memory; saved to `settings.json` with the device list |
 | Camera passwords | You type them in | Used for ONVIF service authentication and authorized media destinations. Written to settings **only if you tick "Remember password"**, and then **encrypted** |
 | Additional approved media servers | You enter them under **Media access…** | The scheme, host and port are saved with that camera in `settings.json` |
+| Permission to use HTTP Basic for SOAP | You enable **Allow unencrypted SOAP password (HTTP Basic)** for a camera | Saved with the camera in `settings.json`. Changing its service origin clears the permission |
 | Live video | RTSP stream from the camera | Decoded in memory for display. **Never recorded or written to disk** |
 | Snapshots (JPEG) | The camera's snapshot URL | Shown in the window. Written to disk only when you click **Save…** on the Snapshot tab and choose a file |
 | Archived recordings (ONVIF Profile G) | The camera or NVR | Search results and replay are streamed and displayed only. **Nothing is downloaded or copied** to your computer |
@@ -33,6 +34,11 @@ Last updated December 10, 2026.
 ## Camera passwords
 
 The app uses a camera’s login for ONVIF SOAP requests through WS-Security or HTTP authentication.
+Enter the camera’s full HTTPS service URL in **XAddr** to protect SOAP traffic with TLS.
+For a legacy camera that requires Basic authentication over HTTP, enabling **Allow unencrypted
+SOAP password (HTTP Basic)** lets the app send a reusable password to that camera’s HTTP host
+and port. Anyone observing the connection can recover it. The setting is off by default.
+
 For snapshots it supplies the login only at the camera’s configured HTTP(S) origin or a media
 origin you approved for that camera. It checks each redirect and blocks redirects from HTTPS to HTTP.
 Other HTTP(S) destinations may receive an anonymous request, including any signature in the image URL.

@@ -40,7 +40,7 @@ namespace OnvifLib
           }
           try
           {
-            var instance = await T.CreateAsync(url, binding, username, password, wsdl, tokenFactory, logger);
+            var instance = await T.CreateAsync(url, CustomBindingProvider.ForService(binding, url), username, password, wsdl, tokenFactory, logger);
             if (instance is MediaService media && mediaCredentials != null)
               media.CredentialPolicy = mediaCredentials;
             if (instance != null)
