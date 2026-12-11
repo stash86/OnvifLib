@@ -66,6 +66,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\OnvifLib.csproj" />
+    <Compile Include="..\Shared\SnapshotDimensions.cs" Link="Infrastructure\SnapshotDimensions.cs" />
     <InternalsVisibleTo Include="OnvifLib.Tests" />
   </ItemGroup>
 

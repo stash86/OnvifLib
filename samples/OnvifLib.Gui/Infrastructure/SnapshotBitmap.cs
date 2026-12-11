@@ -1,13 +1,12 @@
 using Avalonia;
 using Avalonia.Media.Imaging;
+using OnvifLib.Samples;
 using SkiaSharp;
 
 namespace OnvifLib.Gui.Infrastructure;
 
 internal static class SnapshotBitmap
 {
-  private const int MaxSide = 8192;
-  private const int MaxPixels = 32 * 1024 * 1024;
   private const int ThumbnailSide = 192; // Twice the sidebar tile width for high-DPI displays.
 
   internal static Bitmap Decode(byte[] data, bool thumbnail)
@@ -39,10 +38,7 @@ internal static class SnapshotBitmap
 
   internal static PixelSize ValidateDimensions(int width, int height)
   {
-    if (width <= 0 || height <= 0)
-      throw new InvalidDataException("Could not read the snapshot's image dimensions.");
-    if (width > MaxSide || height > MaxSide || (long)width * height > MaxPixels)
-      throw new InvalidDataException($"Snapshot dimensions {width} × {height} exceed the display limit of {MaxSide} per side and {MaxPixels:N0} pixels.");
+    SnapshotDimensions.Validate(width, height);
     return new PixelSize(width, height);
   }
 

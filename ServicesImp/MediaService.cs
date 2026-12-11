@@ -119,7 +119,11 @@ namespace OnvifLib
   public class ImageResult
   {
     public byte[] Data { get; set; } = [];
-    public string? Extension { get; set; } // with or without dot, e.g. "jpeg"
+    /// <summary>
+    /// Extension hint from the server's MIME type, with or without a leading dot.
+    /// Verify the image data before choosing a filename.
+    /// </summary>
+    public string? Extension { get; set; }
     public string? MimeType { get; set; }
   }
   public class MediaService : OnvifServiceBase, IOnvifServiceFactory<MediaService>

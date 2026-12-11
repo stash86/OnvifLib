@@ -111,7 +111,11 @@ metadata/analytics `Attach` / `Detach` pair. Those belong in the GUI, behind a c
   replay addresses printed as command results can still grant access to media.
 - `--json report.json` writes the same run in a machine-readable shape, so two runs can be
   diffed: the same camera before and after a firmware update, or two different models.
-- `--save-snapshot <dir>` writes any snapshot it fetched.
+- `--save-snapshot <dir>` checks that the snapshot pixels decode before writing the original bytes.
+  The detected format supplies the extension. Supported formats are JPEG, PNG, GIF, WebP, BMP, ICO
+  and WBMP. The probe checks the first frame of animated images and applies the GUI's limit of
+  8,192 pixels per side and 33,554,432 pixels total. Invalid responses fail the `save snapshot` step.
+  A numbered suffix preserves earlier captures when filenames collide.
 
 ## Sections
 

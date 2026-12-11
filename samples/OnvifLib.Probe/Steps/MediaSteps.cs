@@ -169,14 +169,11 @@ public static class MediaSteps
 
     if (image is null || ctx.Options.SnapshotDir is not { } directory) return;
 
-    await r.StepAsync("save snapshot", () =>
+    var stem = $"snapshot-{ctx.Options.Ip}-{DateTimeOffset.Now:yyyyMMdd-HHmmss}";
+    await r.StepAsync("save snapshot", async () =>
     {
-      Directory.CreateDirectory(directory);
-      var extension = (image.Extension ?? MediaService.GetExtensionFromMime(image.MimeType) ?? "jpg").TrimStart('.');
-      var path = Path.Combine(directory, $"snapshot-{ctx.Options.Ip}-{DateTime.Now:yyyyMMdd-HHmmss}.{extension}");
-      File.WriteAllBytes(path, image.Data);
+      var path = await SnapshotFile.SaveAsync(directory, stem, image, ctx.Cancellation);
       r.Value("saved", path);
-      return Task.CompletedTask;
     });
   }
 

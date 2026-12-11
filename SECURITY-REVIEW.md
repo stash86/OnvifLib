@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-007 and FIND-009.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-009.
 
 ## Highest priority findings
 
@@ -52,7 +52,9 @@ At the reviewed commit, an oversized response or an image that expanded to a lar
 
 ### FIND-008 The CLI can save a non-image as a snapshot
 
-With `--save-snapshot`, the probe writes the response bytes directly to disk. The server’s `Content-Type` supplies the file extension, so the supposed snapshot can be an executable file. Running it would require a subsequent action. Verify the image format and derive the saved extension from the verified content. [Extension selection](ServicesImp/MediaService.cs#L238) · [Snapshot file write](samples/OnvifLib.Probe/Steps/MediaSteps.cs#L175)
+**Fixed after the reviewed commit.** With `--save-snapshot`, the probe checks the source dimensions and decodes the snapshot pixels before creating a file. It selects a fixed extension for the detected raster format. A valid JPEG is saved as `.jpeg` even when the camera sends an incorrect or missing MIME type. [Snapshot writer](samples/OnvifLib.Probe/SnapshotFile.cs) · [Regression tests](tests/OnvifLib.Tests/SnapshotFileTests.cs)
+
+At the reviewed commit, the camera's `Content-Type` supplied the filename extension. A non-image response could be saved with an executable extension and later launched by the user. [Original snapshot file write](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/samples/OnvifLib.Probe/Steps/MediaSteps.cs#L175)
 
 ### FIND-009 Removing the last remembered camera can preserve its password
 

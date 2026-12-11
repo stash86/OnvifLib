@@ -29,6 +29,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\OnvifLib.csproj" />
+    <Compile Include="..\Shared\SnapshotDimensions.cs" Link="SnapshotDimensions.cs" />
+    <InternalsVisibleTo Include="OnvifLib.Tests" />
+    <!-- Match the GUI's Skia decoder. The base package includes Windows and macOS native assets. -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
   </ItemGroup>
 
 </Project>

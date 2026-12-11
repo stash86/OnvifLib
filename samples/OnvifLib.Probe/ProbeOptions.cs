@@ -229,7 +229,7 @@ public sealed class ProbeOptions
     OUTPUT
       --verbose            show stack traces and redacted SOAP request/reply diagnostics
       --json <path>        write the machine-readable run report
-      --save-snapshot <dir>  save fetched snapshots into <dir>
+      --save-snapshot <dir>  verify and save snapshot images into <dir>
       --events-seconds <n> how long to listen for events (default 20; 0 skips the wait)
       --max-results <n>    cap for recording searches (default 100)
       -h, --help           this text
