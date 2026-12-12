@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-009.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-009, FIND-011 and FIND-012.
 
 ## Highest priority findings
 
@@ -64,15 +64,17 @@ At the reviewed commit, removing the final camera left its credentials in the ed
 
 ### FIND-010 The pinned FFmpeg build predates an RTSP security fix
 
-The Windows and Linux release recipes pin an FFmpeg 8.1.3-based build that predates the fix for CVE-2026-135705. An H.264 camera stream can trigger an out-of-bounds read and crash the playback process. Update both archive pins and hashes to builds containing the fix, and replace stale FFmpeg executables when publishing locally. [Release pins](.github/workflows/release-gui.yml#L25) · [Windows packaging pin](samples/OnvifLib.Gui/ffmpeg.props#L9) · [CVE record](https://security-tracker.debian.org/tracker/CVE-2026-135705) · [FFmpeg 8.1.4 changelog](https://github.com/FFmpeg/FFmpeg/blob/n8.1.4/Changelog#L693)
+The Windows and Linux release recipes pin an FFmpeg 8.1.3-based build that predates the fix for CVE-2026-135705. An H.264 camera stream can trigger an out-of-bounds read and crash the playback process. Update both archive pins and hashes to builds containing the fix, and replace stale FFmpeg executables when publishing locally. [Release pins](.github/workflows/release-gui.yml#L80) · [Windows packaging pin](samples/OnvifLib.Gui/ffmpeg.props#L9) · [CVE record](https://security-tracker.debian.org/tracker/CVE-2026-135705) · [FFmpeg 8.1.4 changelog](https://github.com/FFmpeg/FFmpeg/blob/n8.1.4/Changelog#L693)
 
 ### FIND-011 A manual release can publish binaries from the wrong commit
 
-The workflow builds whichever Git ref was selected for the manual run. A separate tag input sets the GitHub release name and can enable publication to the stable Snap channel. A maintainer can therefore publish binaries under a tag that points to different source. Resolve the release tag once and build every artifact from that exact commit. [Build checkout](.github/workflows/release-gui.yml#L38) · [Snap publication decision](.github/workflows/release-gui.yml#L185) · [GitHub release tag](.github/workflows/release-gui.yml#L248)
+**Fixed after the reviewed commit.** The release workflow resolves the existing tag to a commit before building. The ZIP, MSI and Snap jobs check out that commit, and the ZIPs use its FFmpeg archive pins. Both publishers verify the remote tag again immediately before publishing. A manual branch build with an empty tag produces workflow artifacts only. [Release workflow](.github/workflows/release-gui.yml) · [Offline regression tests](tests/release-gui.sh)
+
+At the reviewed commit, the selected workflow ref supplied the source while a separate input named the release tag. [Original workflow](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/.github/workflows/release-gui.yml#L38)
 
 ### FIND-012 The manual release tag is inserted directly into shell code
 
-The workflow substitutes the free-text tag into shell scripts before the shell parses them. Someone with permission to dispatch the workflow can supply text that the release runner interprets as commands. Pass the value through a step environment variable and validate its format before use. [Release script](.github/workflows/release-gui.yml#L133) · [GitHub guidance](https://docs.github.com/en/actions/reference/security/secure-use#use-an-intermediate-environment-variable)
+**Fixed with FIND-011.** The resolver receives the manual tag through an environment variable, validates the fully qualified Git ref and uses it as a quoted argument. At the reviewed commit, three release steps interpolated the free-text tag directly into shell scripts. [Resolver](.github/workflows/release-gui.yml#L33) · [Original release script](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/.github/workflows/release-gui.yml#L133)
 
 ### FIND-013 SOAP authentication reuses nonces across requests
 

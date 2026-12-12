@@ -7,15 +7,69 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to publish (e.g. gui-1.0.0). Leave empty to use the pushed tag only."
+        description: "Existing tag to publish (e.g. gui-1.0.0). Leave empty to use the selected tag or build a branch for testing."
         required: false
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      tag: ${{ steps.source.outputs.tag }}
+      title: ${{ steps.source.outputs.title }}
+      msi_version: ${{ steps.source.outputs.msi_version }}
+      snap_version: ${{ steps.source.outputs.snap_version }}
+      publish_snap: ${{ steps.source.outputs.publish_snap }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+      - name: Resolve release source
+        id: source
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="$TAG_INPUT"
+          if [[ -z "$tag" && "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          event_commit=$(git rev-parse --verify "$GITHUB_SHA^{commit}")
+          commit="$event_commit"
+          if [[ -n "$tag" ]]; then
+            git check-ref-format "refs/tags/$tag" || { echo "Invalid Git tag name." >&2; exit 1; }
+            git fetch --no-tags --depth=1 origin "refs/tags/$tag"
+            commit=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+            if [[ "$GITHUB_REF" == "refs/tags/$tag" && "$commit" != "$event_commit" ]]; then
+              echo "The selected tag moved after this run was requested." >&2
+              exit 1
+            fi
+          fi
+
+          msi_version=0.0.0
+          snap_version="0.0.0+git${commit:0:7}"
+          publish_snap=false
+          version="${tag#gui-}"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            msi_version="$version"
+            snap_version="$version"
+            publish_snap=true
+          fi
+          {
+            printf 'commit=%s\n' "$commit"
+            printf 'tag=%s\n' "$tag"
+            printf 'title=OnvifLib.Gui %s\n' "$version"
+            printf 'msi_version=%s\n' "$msi_version"
+            printf 'snap_version=%s\n' "$snap_version"
+            printf 'publish_snap=%s\n' "$publish_snap"
+          } >> "$GITHUB_OUTPUT"
+
   build:
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +90,8 @@ jobs:
     runs-on: ${{ matrix.runs_on }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -56,13 +112,21 @@ jobs:
             --nologo
 
       - name: Bundle LGPL ffmpeg
+        env:
+          RID: ${{ matrix.rid }}
         run: |
           set -euo pipefail
+          # A manual dispatch can use a newer workflow than the tagged source.
+          # Package the FFmpeg archive pinned by that source for this platform.
+          workflow=.github/workflows/release-gui.yml
+          platform='.jobs.build.strategy.matrix.include[] | select(.rid == strenv(RID))'
+          url=$(yq -er "$platform | .ffmpeg_url" "$workflow")
+          sha=$(yq -er "$platform | .ffmpeg_sha" "$workflow")
           OUT="artifacts/OnvifLib.Gui-${{ matrix.rid }}"
           ARCHIVE="artifacts/${{ matrix.ffmpeg_archive }}"
           STAGE=artifacts/ffmpeg-stage-${{ matrix.rid }}
-          curl -fsSL -o "$ARCHIVE" "${{ matrix.ffmpeg_url }}"
-          echo "${{ matrix.ffmpeg_sha }}  $ARCHIVE" | sha256sum -c -
+          curl -fsSL -o "$ARCHIVE" -- "$url"
+          printf '%s  %s\n' "$sha" "$ARCHIVE" | sha256sum -c -
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
           case "$ARCHIVE" in
@@ -95,10 +159,12 @@ jobs:
           if-no-files-found: error
 
   msi:
-    needs: build
+    needs: [resolve, build]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -125,20 +191,6 @@ jobs:
           }
           Test-Path artifacts/OnvifLib.Gui-win-x64/ffmpeg/ffmpeg.exe
 
-      - name: MSI version
-        id: ver
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${{ github.event.inputs.tag }}"
-          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
-          VER="${TAG#gui-}"
-          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
-            echo "tag '$TAG' is not gui-major.minor[.build]; using 0.0.0 for a non-tag build"
-            VER="0.0.0"
-          fi
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-
       - name: Build MSI
         shell: pwsh
         run: |
@@ -150,7 +202,7 @@ jobs:
             -c Release `
             -p:Platform=x64 `
             "-p:GuiPublishDir=$publish" `
-            "-p:Version=${{ steps.ver.outputs.version }}" `
+            "-p:Version=${{ needs.resolve.outputs.msi_version }}" `
             --nologo
           $msi = Get-ChildItem -Recurse samples/OnvifLib.Gui.Setup/bin -Filter OnvifLib.Gui.msi |
             Select-Object -First 1
@@ -167,10 +219,12 @@ jobs:
           if-no-files-found: error
 
   snap:
-    needs: build
+    needs: [resolve, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
 
       - name: Download linux-x64 zip
         uses: actions/download-artifact@v7
@@ -178,25 +232,9 @@ jobs:
           name: OnvifLib.Gui-linux-x64
           path: dist
 
-      - name: Snap version
-        id: ver
-        run: |
-          set -euo pipefail
-          TAG="${{ github.event.inputs.tag }}"
-          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
-          VER="${TAG#gui-}"
-          if echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag '$TAG' is not gui-major.minor[.build]; building a test snap that is not published"
-            VER="0.0.0+git${GITHUB_SHA::7}"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          fi
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-
       # Same payload as the zip: the snap is a repackaging, not a second build.
       - name: Stage publish output
-        run: packaging/snap/stage.sh dist/OnvifLib.Gui-linux-x64.zip "${{ steps.ver.outputs.version }}"
+        run: packaging/snap/stage.sh dist/OnvifLib.Gui-linux-x64.zip "${{ needs.resolve.outputs.snap_version }}"
 
       - name: Build snap
         id: snap
@@ -211,9 +249,23 @@ jobs:
           path: ${{ steps.snap.outputs.snap }}
           if-no-files-found: error
 
+      - &verify_release_tag
+        name: Verify the release tag still points to the build commit
+        if: needs.resolve.outputs.tag != ''
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/tags/$TAG"
+          if [[ "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" != "$COMMIT" ]]; then
+            echo "The release tag moved after the artifacts were built." >&2
+            exit 1
+          fi
+
       # Needs the SNAPCRAFT_STORE_CREDENTIALS secret (packaging/snap/README.md, "Store setup").
       - name: Publish to the Snap Store (stable)
-        if: steps.ver.outputs.publish == 'true'
+        if: needs.resolve.outputs.publish_snap == 'true'
         uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
@@ -222,9 +274,15 @@ jobs:
           release: stable
 
   release:
-    needs: [build, msi]
+    needs: [resolve, build, msi]
+    if: needs.resolve.outputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
       - name: Download artifacts
         uses: actions/download-artifact@v7
         with:
@@ -241,20 +299,13 @@ jobs:
           test -f dist/OnvifLib.Gui-win-x64.msi
           ls -lh dist/OnvifLib.Gui-*
 
-      - name: Release meta
-        id: meta
-        run: |
-          set -euo pipefail
-          TAG="${{ github.event.inputs.tag }}"
-          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "title=OnvifLib.Gui ${TAG#gui-}" >> "$GITHUB_OUTPUT"
-
+      - *verify_release_tag
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: ${{ steps.meta.outputs.title }}
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          target_commitish: ${{ needs.resolve.outputs.commit }}
+          name: ${{ needs.resolve.outputs.title }}
           files: |
             dist/OnvifLib.Gui-linux-x64.zip
             dist/OnvifLib.Gui-win-x64.zip

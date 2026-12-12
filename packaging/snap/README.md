@@ -30,9 +30,12 @@ playback via the bundled ffmpeg is unaffected.
 artifact, runs `stage.sh` with the version from the `gui-X.Y.Z` tag, builds with
 [snapcore/action-build](https://github.com/snapcore/action-build) and releases to the **stable**
 channel with [snapcore/action-publish](https://github.com/snapcore/action-publish). The store
-credentials come from the repository secret `SNAPCRAFT_STORE_CREDENTIALS`. A run that is not
-on a `gui-X.Y.Z` tag (for example `workflow_dispatch` on a branch) builds a `0.0.0+git…` snap as
-a workflow artifact and skips the publish step.
+credentials come from the repository secret `SNAPCRAFT_STORE_CREDENTIALS`. For a manual release,
+enter the existing tag or select the tag as the run's ref. The ZIP, MSI and Snap jobs use the
+commit that tag identifies. Both publishers check the tag again immediately before publication.
+A manual branch run with an empty tag produces workflow artifacts only, including a
+`0.0.0+git…` test Snap. Stable Snap versions must be numeric, such as `1.3` or `1.3.2`.
+The workflow strips the customary `gui-` prefix when deriving that version from the tag.
 
 ## Build locally
 
