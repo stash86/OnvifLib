@@ -222,6 +222,8 @@ public partial class Camera
   public string Url { get { return _url; } }
   /// <summary>The per-camera destinations authorized to receive this account's media credentials.</summary>
   public MediaCredentialPolicy MediaCredentials { get; }
+  /// <summary>The origins allowed to receive this camera's login for non-media SOAP services and event subscriptions.</summary>
+  public SoapCredentialPolicy SoapCredentials { get; }
   public string User { get { return _username; } }
   public string Password { get { return _password; } }
   public string Ip { get { return _ip; } }
@@ -264,22 +266,33 @@ public partial class Camera
   public static Camera Create(
     string ip, int port, string username, string password, double timeout, IOnvifLogger? logger, string? xaddr,
     MediaCredentialPolicy mediaCredentials, bool allowPlaintextBasic)
+    => Create(ip, port, username, password, timeout, logger, xaddr, mediaCredentials,
+      new SoapCredentialPolicy(CreateUrl(ip, port, xaddr)), allowPlaintextBasic);
+
+  /// <summary>Starts discovery with separate media and SOAP approvals for the selected camera.</summary>
+  public static Camera Create(
+    string ip, int port, string username, string password, double timeout, IOnvifLogger? logger, string? xaddr,
+    MediaCredentialPolicy mediaCredentials, SoapCredentialPolicy soapCredentials, bool allowPlaintextBasic = false)
   {
     ArgumentNullException.ThrowIfNull(mediaCredentials);
+    ArgumentNullException.ThrowIfNull(soapCredentials);
     var url = CreateUrl(ip, port, xaddr);
     if (!Uri.TryCreate(url, UriKind.Absolute, out var endpoint) || !mediaCredentials.IsForCamera(endpoint))
       throw new ArgumentException("The media credential policy belongs to a different camera endpoint.", nameof(mediaCredentials));
-    var cam = new Camera(ip, port, username, password, timeout, logger, url, mediaCredentials, allowPlaintextBasic);
+    if (!soapCredentials.IsForCamera(endpoint))
+      throw new ArgumentException("The SOAP credential policy belongs to a different camera endpoint.", nameof(soapCredentials));
+    var cam = new Camera(ip, port, username, password, timeout, logger, url, mediaCredentials, allowPlaintextBasic, soapCredentials);
     cam.InitTask = cam.InitAsync(); // start initialization in the background
     return cam;
   }
   // Construction is local. Create starts network discovery once the camera is fully configured.
   internal Camera(
     string ip, int port, string username, string password, double timeout, IOnvifLogger? logger,
-    string url, MediaCredentialPolicy mediaCredentials, bool allowPlaintextBasic = false)
+    string url, MediaCredentialPolicy mediaCredentials, bool allowPlaintextBasic = false, SoapCredentialPolicy? soapCredentials = null)
   {
     _url = url;
     MediaCredentials = mediaCredentials;
+    SoapCredentials = soapCredentials ?? new SoapCredentialPolicy(url);
     _ip = ip;
     _username = username;
     _password = password;
@@ -292,7 +305,8 @@ public partial class Camera
   }
 
   private OnvifServiceCache CreateServiceCache() =>
-    new(_bindingProvider, _username, _password, MakeSecurityToken, logger: _logger) { MediaCredentials = this.MediaCredentials };
+    new(_bindingProvider, _username, _password, MakeSecurityToken, logger: _logger)
+    { MediaCredentials = this.MediaCredentials, SoapCredentials = this.SoapCredentials };
 
   private SecurityToken MakeSecurityToken()
   {

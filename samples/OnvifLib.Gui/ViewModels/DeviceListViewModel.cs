@@ -55,6 +55,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
   [ObservableProperty] private string? _xaddr;
   [ObservableProperty] private bool _allowPlaintextBasic;
   [ObservableProperty] private string _mediaOriginsText = "";
+  [ObservableProperty] private string _soapOriginsText = "";
   [ObservableProperty] private string _mediaOriginsStatus = "";
   internal Func<string?>? SaveDeviceSettings { get; set; }
   [ObservableProperty] private bool _revealPassword;
@@ -82,6 +83,7 @@ public sealed partial class DeviceListViewModel : ObservableObject
   {
     AllowPlaintextBasic = value?.AllowPlaintextBasic ?? false;
     MediaOriginsText = value is null ? "" : string.Join(Environment.NewLine, value.ApprovedMediaOrigins);
+    SoapOriginsText = value is null ? "" : string.Join(Environment.NewLine, value.ApprovedSoapOrigins);
     MediaOriginsStatus = "";
     if (value is not null)
     {
@@ -246,20 +248,29 @@ public sealed partial class DeviceListViewModel : ObservableObject
     if (Selected is not { } device) return;
     if (!device.CanEditMediaAccess)
     {
-      MediaOriginsStatus = "Disconnect this camera before changing its media access.";
+      MediaOriginsStatus = "Disconnect this camera before changing server access.";
       return;
     }
 
-    var origins = MediaOriginsText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    try { CameraSession.CreateMediaCredentials(Camera.CreateUrl(device.Ip, device.Port, device.Xaddr), origins); }
+    var options = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
+    var origins = MediaOriginsText.Split(['\r', '\n'], options);
+    var soapOrigins = SoapOriginsText.Split(['\r', '\n'], options);
+    try
+    {
+      var url = Camera.CreateUrl(device.Ip, device.Port, device.Xaddr);
+      CameraSession.CreateMediaCredentials(url, origins);
+      CameraSession.CreateSoapCredentials(url, soapOrigins);
+    }
     catch (FormatException ex) { MediaOriginsStatus = ex.Message; return; }
-    catch (ArgumentException) { MediaOriginsStatus = "Apply a valid camera address before changing its media access."; return; }
+    catch (ArgumentException) { MediaOriginsStatus = "Apply a valid camera address before changing server access."; return; }
 
     device.ApprovedMediaOrigins = origins;
+    device.ApprovedSoapOrigins = soapOrigins;
     MediaOriginsText = string.Join(Environment.NewLine, origins);
+    SoapOriginsText = string.Join(Environment.NewLine, soapOrigins);
     MediaOriginsStatus = SaveDeviceSettings?.Invoke() is null
-      ? "Media access updated for this camera."
-      : "Media access changed for this session. Saving settings failed. See the Log tab.";
+      ? "Server access updated for this camera."
+      : "Server access changed for this session. Saving settings failed. See the Log tab.";
   }
 
   [RelayCommand(CanExecute = nameof(CanConnect))]
@@ -483,11 +494,13 @@ public sealed partial class DeviceListViewModel : ObservableObject
         || (device.Xaddr != xaddr && !HasServiceOrigin(device, Camera.CreateUrl(ip, port, xaddr))))
     {
       device.ApprovedMediaOrigins = [];
+      device.ApprovedSoapOrigins = [];
       device.AllowPlaintextBasic = false;
       if (ReferenceEquals(device, Selected))
       {
         AllowPlaintextBasic = false;
         MediaOriginsText = "";
+        SoapOriginsText = "";
         MediaOriginsStatus = "";
       }
     }

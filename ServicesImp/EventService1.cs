@@ -38,7 +38,7 @@ namespace OnvifLib
     private EventPortTypeClient? _eventClient1;
     private PullPointSubscriptionClient? _pullClient;
     private CancellationTokenSource? _cts;
-    private EndpointAddress? _pullPointAddress;
+    private readonly SoapCredentialPolicy _soapCredentials;
     private TimeSpan _terminationTime = TimeSpan.FromSeconds(30);
     // ONVIF long-poll duration: the camera holds each PullMessages request up to this long
     // waiting for an event (returns immediately when one arrives). Must stay well below the
@@ -89,8 +89,14 @@ namespace OnvifLib
     public bool IsReceiving => _cts is { IsCancellationRequested: false } && _loopTask is { IsCompleted: false };
 
     protected EventService1(string url, CustomBinding binding, string username, string password, string profile, Func<SecurityToken>? tokenFactory = null, IOnvifLogger? logger = null) :
+      this(url, binding, username, password, profile, tokenFactory, logger, new SoapCredentialPolicy(url)) { }
+
+    protected internal EventService1(string url, CustomBinding binding, string username, string password, string profile,
+      Func<SecurityToken>? tokenFactory, IOnvifLogger? logger, SoapCredentialPolicy soapCredentials) :
       base(url, binding, username, password, profile, tokenFactory, logger)
     {
+      _soapCredentials = soapCredentials ?? throw new ArgumentNullException(nameof(soapCredentials));
+      RequireSoapEndpoint(url, "event service");
       _bindingTimeoutSeconds = binding.OpenTimeout.TotalSeconds;
       _deviceBindingProvider = CustomBindingProvider.ForEndpoint(_binding, url);
     }
@@ -103,10 +109,25 @@ namespace OnvifLib
     }
 
     public static async Task<EventService1?> CreateAsync(string url, CustomBinding binding, string username, string password, string profile, Func<SecurityToken>? tokenFactory = null, IOnvifLogger? logger = null)
+      => await CreateAsync(url, binding, username, password, profile, tokenFactory, logger, new SoapCredentialPolicy(url)).ConfigureAwait(false);
+
+    /// <summary>Checks the event endpoint and every returned subscription address against the camera's SOAP
+    /// credential policy before opening authenticated clients.</summary>
+    public static async Task<EventService1?> CreateAsync(string url, CustomBinding binding, string username, string password, string profile,
+      Func<SecurityToken>? tokenFactory, IOnvifLogger? logger, SoapCredentialPolicy soapCredentials)
     {
-      var instance1 = new EventService1(url, binding, username, password, profile, tokenFactory, logger);
-      await instance1.InitializeAsync();
-      return instance1;
+      var service = new EventService1(url, binding, username, password, profile, tokenFactory, logger, soapCredentials);
+      try
+      {
+        await service.InitializeAsync().ConfigureAwait(false);
+        return service;
+      }
+      catch
+      {
+        // A refused subscription address can arrive after the event client has opened.
+        await service.DisposeAsync().ConfigureAwait(false);
+        throw;
+      }
     }
 
     protected async override Task InitializeAsync()
@@ -131,39 +152,28 @@ namespace OnvifLib
     private async Task SetupPullPointAsync(bool reportRefusal)
     {
       var subscriptionResponse = await CreateSubscriptionAsync(reportRefusal);
-
+      var pullPointAddress = ResolvePullPointAddress(subscriptionResponse.SubscriptionReference);
       _subscriptionExpiry = subscriptionResponse.TerminationTime ?? DateTime.UtcNow + _terminationTime;
-
-      var subscriptionUri = new Uri(subscriptionResponse.SubscriptionReference.Address.Value);
-      var headers = new List<AddressHeader>();
-
-      if (subscriptionResponse.SubscriptionReference.ReferenceParameters?.Any is { Length: > 0 } elements)
-      {
-        foreach (XmlElement element in elements)
-          headers.Add(new CustomAddressHeader(element));
-      }
-
-      _pullPointAddress = new EndpointAddress(subscriptionUri, headers.ToArray());
 
       // The pull-point endpoint may require a different auth scheme than the device
       // service (e.g. Basic vs Digest). Cache key is the pull-point URI so a known-working
       // scheme survives across re-subscribes that return the same address — but some cameras
       // mint a fresh URI per subscription, so rebuild the provider whenever the key changes
       // instead of pinning it to whatever URI the first subscription happened to return.
-      var pullCacheKey = subscriptionUri.OriginalString;
+      var pullCacheKey = pullPointAddress.Uri.OriginalString;
       if (_pullBindingProvider == null || _pullBindingProvider.CacheKey != pullCacheKey)
       {
         _pullBindingProvider = CustomBindingProvider.ForEndpoint(_deviceBindingProvider.Current, pullCacheKey, _pullBindingProvider?.Scheme);
       }
 
       _pullClient = _onvifClientFactory.CreateClient<PullPointSubscriptionClient, PullPointSubscription>(
-        _pullPointAddress,
+        pullPointAddress,
         _pullBindingProvider.Current,
         _username,
         _password);
 
       _subscriptionManagerClient = _onvifClientFactory.CreateClient<SubscriptionManagerClient, SubscriptionManager>(
-        _pullPointAddress,
+        pullPointAddress,
         _pullBindingProvider.Current,
         _username,
         _password);
@@ -171,6 +181,30 @@ namespace OnvifLib
       await _pullClient.OpenAsync();
       await _subscriptionManagerClient.OpenAsync();
       _subscriptionActive = true;
+    }
+
+    internal EndpointAddress ResolvePullPointAddress(EndpointReferenceType? reference)
+    {
+      var uri = RequireSoapEndpoint(reference?.Address?.Value, "event pull point");
+      var headers = new List<AddressHeader>();
+      if (reference?.ReferenceParameters?.Any is { } elements)
+      {
+        foreach (XmlElement element in elements)
+          headers.Add(new CustomAddressHeader(element));
+      }
+      return new EndpointAddress(uri, headers.ToArray());
+    }
+
+    private Uri RequireSoapEndpoint(string? address, string role)
+    {
+      if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        throw new InvalidOperationException($"The {role} requires an absolute HTTP or HTTPS address.");
+      if ((!string.IsNullOrEmpty(_username) || !string.IsNullOrEmpty(_password)) && !_soapCredentials.AllowsEndpoint(uri))
+      {
+        string origin = uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+        throw new InvalidOperationException($"The {role} at {origin} requires SOAP origin approval before sending camera credentials.");
+      }
+      return uri;
     }
 
     /// <summary>

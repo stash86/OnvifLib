@@ -38,6 +38,12 @@ For a legacy camera that requires Basic authentication over HTTP, `--allow-plain
 permits the target camera's SOAP connection to send a reusable password in cleartext.
 The switch applies only to that camera. Range scans use the default authentication policy.
 
+If the selected camera uses another server for a SOAP service or event subscription, pass
+`--soap-origin https://events.example.test:8443` to authorize that origin to receive the camera's
+login. Repeat the option for each additional origin. Enter only the scheme, host and optional
+port. This approval applies to the selected camera's non-media SOAP services and event
+subscriptions. Range scans, snapshots, media services and replay keep their own credential rules.
+
 ### Finding a camera first
 
 `--discovery` runs a WS-Discovery multicast probe before connecting, and needs no credentials:

@@ -5,38 +5,62 @@ namespace OnvifLib
   /// <summary>Destinations allowed to receive one camera's login for snapshots and streams.</summary>
   public sealed class MediaCredentialPolicy
   {
-    private readonly (string Scheme, string Host, int Port) _camera;
-    private readonly ConcurrentDictionary<(string Scheme, string Host, int Port), byte> _approved = new();
+    private readonly CredentialOrigins _origins;
 
     /// <param name="cameraUrl">The HTTP(S) device service address chosen by the caller, before service discovery.</param>
-    public MediaCredentialPolicy(string cameraUrl)
-    {
-      if (!Uri.TryCreate(cameraUrl, UriKind.Absolute, out var camera) || !IsHttp(camera) || !IsNetworkAddress(camera))
-        throw new ArgumentException("A camera HTTP or HTTPS service URL with a host is required.", nameof(cameraUrl));
-      _camera = Origin(camera);
-    }
+    public MediaCredentialPolicy(string cameraUrl) => _origins = new CredentialOrigins(cameraUrl);
 
     /// <summary>Allows credentials at this exact scheme, host and port for the lifetime of this policy.
     /// Supply an HTTP(S) or RTSP(S) origin without a path, credentials, query or fragment.</summary>
     public void ApproveOrigin(Uri origin)
     {
-      if (!IsNetworkAddress(origin) || (!IsHttp(origin) && !IsRtsp(origin))
-          || !IsBareOrigin(origin))
+      if (!_origins.TryApprove(origin, allowStreams: true))
         throw new ArgumentException("Enter an HTTP, HTTPS, RTSP or RTSPS origin with only a host and optional port.", nameof(origin));
-      _approved.TryAdd(Origin(origin), 0);
     }
 
     /// <summary>Whether the snapshot request may authenticate. Check again for each redirect.</summary>
-    public bool AllowsSnapshot(Uri destination)
+    public bool AllowsSnapshot(Uri destination) => _origins.AllowsHttp(destination);
+
+    /// <summary>Allows the camera's usual RTSP(S) port or its configured service port.
+    /// A different origin, or plain RTSP for an HTTPS camera, needs explicit approval.</summary>
+    public bool AllowsStream(Uri destination) => _origins.AllowsStream(destination);
+
+    internal bool IsForCamera(Uri camera) => _origins.IsForCamera(camera);
+    internal Uri CameraEndpoint => _origins.CameraEndpoint;
+    internal static bool SameOrigin(Uri first, Uri second) => CredentialOrigins.SameOrigin(first, second);
+  }
+
+  // Each credential policy owns a separate set. Only the rules for identifying origins are shared.
+  internal sealed class CredentialOrigins
+  {
+    private readonly (string Scheme, string Host, int Port) _camera;
+    private readonly ConcurrentDictionary<(string Scheme, string Host, int Port), byte> _approved = new();
+    internal Uri CameraEndpoint { get; }
+
+    internal CredentialOrigins(string cameraUrl)
+    {
+      if (!Uri.TryCreate(cameraUrl, UriKind.Absolute, out var camera) || !IsHttp(camera) || !IsNetworkAddress(camera))
+        throw new ArgumentException("A camera HTTP or HTTPS service URL with a host is required.", nameof(cameraUrl));
+      CameraEndpoint = camera;
+      _camera = Origin(camera);
+    }
+
+    internal bool TryApprove(Uri origin, bool allowStreams)
+    {
+      if (!IsNetworkAddress(origin) || !(IsHttp(origin) || allowStreams && IsRtsp(origin)) || !IsBareOrigin(origin))
+        return false;
+      _approved.TryAdd(Origin(origin), 0);
+      return true;
+    }
+
+    internal bool AllowsHttp(Uri destination)
     {
       if (!IsNetworkAddress(destination) || !IsHttp(destination)) return false;
       var origin = Origin(destination);
       return origin == _camera || _approved.ContainsKey(origin);
     }
 
-    /// <summary>Allows the camera's usual RTSP(S) port or its configured service port.
-    /// A different origin, or plain RTSP for an HTTPS camera, needs explicit approval.</summary>
-    public bool AllowsStream(Uri destination)
+    internal bool AllowsStream(Uri destination)
     {
       if (!IsNetworkAddress(destination) || !IsRtsp(destination)) return false;
       var origin = Origin(destination);

@@ -1,6 +1,5 @@
 # Follow-ups
 
-- **FIND-014** Apply a separate credential destination check to camera-advertised non-media SOAP services and event pull-point addresses. Both paths can create an authenticated client for a server other than the configured camera. [Service selection](OnvifServiceSelector.cs) · [Event subscription](ServicesImp/EventService1.cs)
 - **FIND-015** Discard late recording-list and search results when their camera selection ends. Otherwise the Profile G tab can show the previous camera’s recordings and offer actions on their tokens using the newly selected camera. [Recording and search](samples/OnvifLib.Gui/ViewModels/RecordingViewModel.cs)
 - **FIND-016** Invalidate pending live stream URL lookups when playback stops or the selected profile changes. A late lookup can otherwise restart stopped video or play the previous profile. [Live player](samples/OnvifLib.Gui/ViewModels/VideoPlayerViewModel.cs)
 - **FIND-017** Redact stream credentials and signed URLs from decoder diagnostics before displaying or logging them. FFmpeg can print its input URL when opening a stream fails. [Decoder diagnostics](samples/OnvifLib.Gui/Infrastructure/FfmpegVideoSource.cs) · [FFmpeg input errors](https://github.com/FFmpeg/FFmpeg/blob/n8.1.3/fftools/ffmpeg_opt.c#L1355)
@@ -10,3 +9,8 @@
 - **FIND-021** Keep the selected snapshot alive until saving finishes. Live preview can replace and dispose the bitmap while the file picker is open, causing the save to fail. [Snapshot save](samples/OnvifLib.Gui/Views/MediaView.axaml.cs) · [Frame replacement](samples/OnvifLib.Gui/ViewModels/MediaViewModel.cs)
 - **FIND-022** Record a probe step's result once. The generic step runner records success before printing details, then also records failure if the detail callback throws, double-counting the step in the report. [Probe runner](samples/OnvifLib.Probe/ProbeRunner.cs)
 - **FIND-023** Isolate camera clock refresh from concurrent authenticated requests. Clearing the shared factory token in `GetDeviceTimeAsync` can leave another device client without its WS-Security header. [Device client initialization](Camera.cs#L30)
+- **FIND-024** Check the origin of HTTP redirects during authenticated SOAP calls. WCF's default HTTP handler can follow a 307 or 308 with the original SOAP body, including its WS-Security header. [SOAP client setup](OnvifClientFactory.cs) · [WCF HTTP handler](https://github.com/dotnet/wcf/blob/main/src/System.ServiceModel.Http/src/System/ServiceModel/Channels/HttpChannelFactory.cs#L348)
+
+## Completed
+
+- **FIND-014** Advertised non-media SOAP service addresses and event pull points are checked against the camera's own origin and its separately approved SOAP origins before an authenticated client opens. [Service selection tests](tests/OnvifLib.Tests/SoapServiceSelectionTests.cs) · [Subscription tests](tests/OnvifLib.Tests/EventSubscriptionCredentialTests.cs)

@@ -74,21 +74,28 @@
                 ToolTip.Tip="Stops the connection and any automatic reconnect." />
         <Button Content="Apply" Command="{Binding ApplyCommand}" Margin="0,0,8,4"
                 ToolTip.Tip="Saves the fields into the selected camera without connecting." />
-        <Button Content="Media access…" IsEnabled="{Binding HasSelection}" Margin="0,0,0,4">
+        <Button Content="Media &amp; service access…" IsEnabled="{Binding HasSelection}" Margin="0,0,0,4">
           <Button.Flyout>
             <Flyout>
               <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Width="270" Spacing="6">
-                  <TextBlock x:Name="MediaOriginsLabel" Text="Servers allowed to receive this camera’s login"
-                             FontWeight="SemiBold" TextWrapping="Wrap" />
-                  <TextBlock Text="Disconnect the camera to edit. Enter one HTTP, HTTPS, RTSP or RTSPS origin per line. Clear the list to remove all additional servers."
+                  <TextBlock Text="Disconnect the camera to edit. Enter one additional origin per line to allow that server to receive this camera’s login. Remove an entry to revoke access."
                              TextWrapping="Wrap" />
+                  <TextBlock x:Name="MediaOriginsLabel" Text="Media servers (HTTP, HTTPS, RTSP or RTSPS)"
+                             FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBox Text="{Binding MediaOriginsText, Mode=TwoWay}" AcceptsReturn="True" Height="72"
                            IsEnabled="{Binding Selected.CanEditMediaAccess}"
                            AutomationProperties.LabeledBy="{Binding #MediaOriginsLabel}"
                            AutomationProperties.HelpText="{Binding MediaOriginsStatus}"
                            Watermark="rtsp://recorder.example:8554" />
-                  <Button Content="Apply media access" Command="{Binding ApplyMediaOriginsCommand}"
+                  <TextBlock x:Name="SoapOriginsLabel" Text="SOAP services and event subscriptions (HTTP or HTTPS)"
+                             FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBox Text="{Binding SoapOriginsText, Mode=TwoWay}" AcceptsReturn="True" Height="72"
+                           IsEnabled="{Binding Selected.CanEditMediaAccess}"
+                           AutomationProperties.LabeledBy="{Binding #SoapOriginsLabel}"
+                           AutomationProperties.HelpText="{Binding MediaOriginsStatus}"
+                           Watermark="https://events.example:8443" />
+                  <Button Content="Apply access" Command="{Binding ApplyMediaOriginsCommand}"
                           IsEnabled="{Binding Selected.CanEditMediaAccess}" />
                   <SelectableTextBlock Text="{Binding MediaOriginsStatus}" TextWrapping="Wrap" />
                 </StackPanel>

@@ -196,6 +196,7 @@ public class SoapTransportTests
     var device = new CustomBindingProvider(15, deviceAuth, $"{deviceScheme}://camera.example.test/advertising-device");
     var services = new Dictionary<string, string> { [PtzService2.WSDL_V20] = $"{serviceScheme}://camera.example.test/ptz" };
     var cache = new OnvifServiceCache(device, "fixture-user", "fixture-password");
+    cache.SoapCredentials!.ApproveOrigin(new Uri($"{serviceScheme}://camera.example.test"));
 
     var service = await cache.GetServiceAsync<StubService>(services);
 

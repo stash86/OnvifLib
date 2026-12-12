@@ -46,6 +46,9 @@ public sealed class ProbeOptions
   public double TimeoutSeconds { get; private set; } = Defaults.TimeoutSeconds;
   public string? XAddr { get; private set; }
   public bool AllowPlaintextBasic { get; private set; }
+  private SoapCredentialPolicy? _soapCredentials;
+  internal SoapCredentialPolicy SoapCredentials =>
+    _soapCredentials ??= new SoapCredentialPolicy(Camera.CreateUrl(Ip, Port, XAddr));
 
   /// <summary>Enables the reversible writes described in the README. Never enables destructive calls.</summary>
   public bool AllowWrites { get; private set; }
@@ -88,6 +91,8 @@ public sealed class ProbeOptions
   {
     error = null;
     var o = new ProbeOptions();
+    var soapOrigins = new List<Uri>();
+    const string originUsage = "--soap-origin requires a bare HTTP or HTTPS origin, such as https://events.example.test:8443";
 
     // Environment first, so command-line arguments can override it.
     o.Ip = Env("ONVIF_IP") ?? o.Ip;
@@ -106,6 +111,14 @@ public sealed class ProbeOptions
         case "--user": if (!Next(args, ref i, out var u)) { error = "--user requires a value"; return null; } o.User = u; break;
         case "--password": if (!Next(args, ref i, out var pw)) { error = "--password requires a value"; return null; } o.Password = pw; break;
         case "--xaddr": if (!Next(args, ref i, out var xa)) { error = "--xaddr requires a value"; return null; } o.XAddr = xa; break;
+        case "--soap-origin":
+          if (!Next(args, ref i, out var text) || !Uri.TryCreate(text, UriKind.Absolute, out var origin))
+          {
+            error = originUsage;
+            return null;
+          }
+          soapOrigins.Add(origin);
+          break;
 
         case "--port":
           if (!Next(args, ref i, out var ps) || !int.TryParse(ps, out var pv)) { error = "--port requires a number"; return null; }
@@ -162,6 +175,16 @@ public sealed class ProbeOptions
       }
     }
 
+    // Anchor approvals after parsing so a later --xaddr, --ip or --port selects the correct camera.
+    foreach (var origin in soapOrigins)
+    {
+      try { o.SoapCredentials.ApproveOrigin(origin); }
+      catch (Exception ex) when (ex is ArgumentException or FormatException)
+      {
+        error = originUsage;
+        return null;
+      }
+    }
     return o;
   }
 
@@ -200,6 +223,8 @@ public sealed class ProbeOptions
       --password <pw>      ONVIF_PASSWORD    password
       --timeout <sec>      ONVIF_TIMEOUT     per-call timeout baked into the binding (default 15)
       --xaddr <url>        ONVIF_XADDR       full device_service URL, for non-standard paths
+      --soap-origin <url>                    allow this camera's login at an HTTP(S) service or
+                                             event origin (repeat for each additional origin)
       --allow-plaintext-basic                allow a SOAP Basic password over unencrypted HTTP
                                              for the target camera only (excludes range scans)
 

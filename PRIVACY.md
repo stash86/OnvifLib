@@ -4,14 +4,14 @@ Applies to **OnvifLib.Gui**, the desktop ONVIF camera manager published from thi
 (GitHub Releases, the WiX MSI, the winget package `treealarm.OnvifLib.Gui` and the snap
 `onviflib-gui`), and to the **OnvifLib** .NET library it is built on.
 
-Last updated December 11, 2026.
+Last updated December 12, 2026.
 
 ## Summary
 
 - OnvifLib.Gui has **no telemetry, no analytics, no crash reporting, no accounts and no update
   check**. The developers never receive any data from the app.
-- The app contacts cameras and the service and media addresses they advertise. Separate media
-  servers can also receive a camera’s login if you approve them. [Network communication](#network-communication)
+- The app contacts cameras and their advertised service and media addresses. You can approve
+  separate SOAP and media servers to receive a camera’s login. [Network communication](#network-communication)
 - Everything it keeps is stored **locally, on your computer, under your user profile**. Camera
   passwords are kept only if you ask for it, and then only in encrypted form.
 
@@ -22,7 +22,7 @@ Last updated December 11, 2026.
 | Camera addresses (IP, port, ONVIF service URL), display names | You type them in, or WS-Discovery finds them on your local network | Held in memory while the app runs; saved to `settings.json` so the device list survives a restart |
 | Camera usernames | You type them in | Held in memory; saved to `settings.json` with the device list |
 | Camera passwords | You type them in | Used for ONVIF service authentication and authorized media destinations. Written to settings **only if you tick "Remember password"**, and then **encrypted** |
-| Additional approved media servers | You enter them under **Media access…** | The scheme, host and port are saved with that camera in `settings.json` |
+| Additional approved SOAP and media servers | You enter them under **Media & service access…** | Separate lists of schemes, hosts and ports are saved with that camera in `settings.json` |
 | Permission to use HTTP Basic for SOAP | You enable **Allow unencrypted SOAP password (HTTP Basic)** for a camera | Saved with the camera in `settings.json`. Changing its service origin clears the permission |
 | Live video | RTSP stream from the camera | Decoded in memory for display. **Never recorded or written to disk** |
 | Snapshots (JPEG) | The camera's snapshot URL | Shown in the window. Written to disk only when you click **Save…** on the Snapshot tab and choose a file |
@@ -39,13 +39,16 @@ For a legacy camera that requires Basic authentication over HTTP, enabling **All
 SOAP password (HTTP Basic)** lets the app send a reusable password to that camera’s HTTP host
 and port. Anyone observing the connection can recover it. The setting is off by default.
 
+Before opening a non-media SOAP service or event pull point with your login, the app checks
+the advertised scheme, host and port against the camera’s origin and its approved SOAP servers.
+
 For snapshots it supplies the login only at the camera’s configured HTTP(S) origin or a media
 origin you approved for that camera. It checks each redirect and blocks redirects from HTTPS to HTTP.
 Other HTTP(S) destinations may receive an anonymous request, including any signature in the image URL.
 
 For live video and replay, the app can add the login on the camera host’s standard RTSP(S) port or
 its configured service port. A camera configured with HTTPS needs explicit approval for plain RTSP.
-You can approve a separate scheme, host and port under **Media access…**. If a camera issues a
+You can approve a separate scheme, host and port under **Media & service access…**. If a camera issues a
 stream URL with its own embedded credentials, the player can use those credentials.
 
 SOAP captures remove account passwords and WS-Security credentials before they enter the log.

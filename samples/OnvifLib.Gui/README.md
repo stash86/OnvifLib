@@ -84,10 +84,16 @@ camera requires Basic authentication over HTTP, select that camera, disconnect i
 that connection can read the password. This setting applies only to that camera's service origin.
 Changing the origin clears it. IP range scans use the default authentication policy.
 
-If your camera uses a separate media server or a custom RTSP port, select the camera and disconnect
-it. Open **Media access…**, enter one origin per line (for example `https://media.example.test:8443`
-or `rtsp://media.example.test:8554`), choose **Apply media access**, then reconnect. Each entry
-allows that server to receive this camera’s login. To revoke access, remove the entry and apply.
+If the camera delegates a service to another host, scheme or port, select the camera, disconnect it
+and open **Media & service access…**. Enter one origin per line in the appropriate field.
+
+- **Media servers** covers media and replay services, snapshots and streams, for example
+  `https://media.example.test:8443` or `rtsp://media.example.test:8554`.
+- **SOAP services and event subscriptions** covers other ONVIF services such as PTZ or events
+  and the event subscription address. For example, enter `https://events.example.test:8443`.
+
+Each entry allows that server to receive this camera’s login for the selected purpose.
+Choose **Apply access** and reconnect. To revoke access, remove the entry and apply.
 Unapproved snapshot servers can still serve public or signed images. For live and replay streams,
 the player can use credentials already present in the camera-issued URL.
 

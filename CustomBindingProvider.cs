@@ -135,6 +135,7 @@ namespace OnvifLib
     }
 
     public CustomBinding Current => _binding;
+    internal Uri? Endpoint => _binding.Endpoint;
 
     /// <summary>The key this provider persists its scheme under in <see cref="AuthSchemeCache"/>, if any.</summary>
     public string? CacheKey => _cacheKey;

@@ -43,14 +43,17 @@ public sealed class CameraSession : IDisposable
   public static Task<CameraSession> ConnectAsync(
     string ip, int port, string user, string password, double timeoutSeconds,
     IOnvifLogger? logger, string? xaddr) =>
-    ConnectAsync(ip, port, user, password, timeoutSeconds, logger, xaddr, []);
+    ConnectAsync(ip, port, user, password, timeoutSeconds, logger, xaddr, [], []);
 
   internal static async Task<CameraSession> ConnectAsync(
     string ip, int port, string user, string password, double timeoutSeconds,
-    IOnvifLogger? logger, string? xaddr, IReadOnlyList<string> approvedMediaOrigins, bool allowPlaintextBasic = false)
+    IOnvifLogger? logger, string? xaddr, IReadOnlyList<string> approvedMediaOrigins,
+    IReadOnlyList<string> approvedSoapOrigins, bool allowPlaintextBasic = false)
   {
-    var policy = CreateMediaCredentials(Camera.CreateUrl(ip, port, xaddr), approvedMediaOrigins);
-    var camera = Camera.Create(ip, port, user, password, timeoutSeconds, logger, xaddr, policy, allowPlaintextBasic);
+    var url = Camera.CreateUrl(ip, port, xaddr);
+    var media = CreateMediaCredentials(url, approvedMediaOrigins);
+    var soap = CreateSoapCredentials(url, approvedSoapOrigins);
+    var camera = Camera.Create(ip, port, user, password, timeoutSeconds, logger, xaddr, media, soap, allowPlaintextBasic);
 
     // Create returns immediately and discovers services in the background. InitTask does not
     // throw on failure — the library catches and resolves to null — so the real verdict is
@@ -88,19 +91,31 @@ public sealed class CameraSession : IDisposable
   internal static MediaCredentialPolicy CreateMediaCredentials(string cameraUrl, IReadOnlyList<string> origins)
   {
     var policy = new MediaCredentialPolicy(cameraUrl);
+    ApplyOrigins(origins, policy.ApproveOrigin, "Media");
+    return policy;
+  }
+
+  internal static SoapCredentialPolicy CreateSoapCredentials(string cameraUrl, IReadOnlyList<string> origins)
+  {
+    var policy = new SoapCredentialPolicy(cameraUrl);
+    ApplyOrigins(origins, policy.ApproveOrigin, "SOAP");
+    return policy;
+  }
+
+  private static void ApplyOrigins(IReadOnlyList<string> origins, Action<Uri> approve, string purpose)
+  {
     for (var i = 0; i < origins.Count; i++)
     {
       if (Uri.TryCreate(origins[i], UriKind.Absolute, out var origin))
       {
-        try { policy.ApproveOrigin(origin); continue; }
+        try { approve(origin); continue; }
         catch (Exception ex) when (ex is ArgumentException or FormatException)
         {
           // The field error below must not echo credentials or signed URL parameters.
         }
       }
-      throw new FormatException($"Media server {i + 1} must contain only a protocol, host and optional port, such as https://recorder.example:8443.");
+      throw new FormatException($"{purpose} server {i + 1} must contain only a supported scheme, host and optional port, such as https://recorder.example:8443.");
     }
-    return policy;
   }
 
   /// <summary>One service refusing to resolve must not cost the session the other eight.</summary>

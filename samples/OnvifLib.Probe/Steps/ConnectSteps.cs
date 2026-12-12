@@ -12,7 +12,9 @@ public static class ConnectSteps
     var o = ctx.Options;
     r.Section(Sections.Connect, "connect");
 
-    ctx.Camera = Camera.Create(o.Ip, o.Port, o.User, o.Password, o.AllowPlaintextBasic, o.TimeoutSeconds, ctx.Logger, o.XAddr);
+    var media = new MediaCredentialPolicy(Camera.CreateUrl(o.Ip, o.Port, o.XAddr));
+    ctx.Camera = Camera.Create(o.Ip, o.Port, o.User, o.Password, o.TimeoutSeconds, ctx.Logger, o.XAddr,
+      media, o.SoapCredentials, o.AllowPlaintextBasic);
 
     // Create returns immediately and starts service discovery in the background; this is where
     // that work is awaited. It does not throw on failure — DoGetServices catches everything and

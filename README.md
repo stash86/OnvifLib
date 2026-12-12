@@ -122,6 +122,19 @@ var camera = Camera.Create("192.168.1.64", 80, "admin", "your-camera-password", 
 This permits plaintext Basic for SOAP requests to the selected HTTP host and port, including
 service and event pull-point paths there. IP range scans keep plaintext Basic disabled.
 
+For authenticated PTZ, imaging, events and other non-media SOAP services, the advertised
+address must match the selected camera's scheme, host and port or an explicitly approved
+origin. Each event subscription address is checked too. For installations with a separate
+event server, approve its origin before requesting the service.
+
+```csharp
+camera.SoapCredentials.ApproveOrigin(new Uri("https://events.example.test:8443"));
+var events = await camera.GetEventService();
+```
+
+SOAP and media approvals are independent. In the desktop app, use **Media & service access…**.
+In the probe, repeat `--soap-origin` for each additional service origin.
+
 Stream URIs come back as the camera reported them. Before passing the camera login to a player,
 check `camera.MediaCredentials.AllowsStream(uri)` with the parsed destination. By default, the
 camera host can receive stream credentials on the standard RTSP(S) port or its configured service

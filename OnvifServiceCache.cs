@@ -20,10 +20,15 @@ namespace OnvifLib
 
     /// <summary>When this cache is used for camera discovery, anchor media credentials to the selected device.</summary>
     public MediaCredentialPolicy? MediaCredentials { get; init; }
+    /// <summary>Authorizes advertised non-media SOAP services and pull points. Defaults to the
+    /// binding provider's camera origin. An unbound cache without policies expects caller-trusted endpoints.</summary>
+    public SoapCredentialPolicy? SoapCredentials { get; init; }
 
     public OnvifServiceCache(CustomBindingProvider bindingProvider, string username, string password, Func<SecurityToken>? tokenFactory = null, TimeSpan? ttl = null, IOnvifLogger? logger = null)
     {
       _bindingProvider = bindingProvider;
+      if (bindingProvider.Endpoint is { } camera)
+        SoapCredentials = new SoapCredentialPolicy(camera.OriginalString);
       _username = username;
       _password = password;
       _tokenFactory = tokenFactory;
@@ -45,8 +50,14 @@ namespace OnvifLib
         }
       }
 
-      // Create a new service via OnvifServiceSelector using the current binding
-      var service = await OnvifServiceSelector.TryCreateService<T>(services, _bindingProvider.Current, _username, _password, _tokenFactory, _logger, MediaCredentials);
+      var soapCredentials = SoapCredentials;
+      if (_bindingProvider.Endpoint is { } camera)
+      {
+        soapCredentials ??= new SoapCredentialPolicy(camera.OriginalString);
+        if (!soapCredentials.IsForCamera(camera))
+          throw new ArgumentException("The SOAP credential policy belongs to a different camera endpoint.", nameof(SoapCredentials));
+      }
+      var service = await OnvifServiceSelector.TryCreateService<T>(services, _bindingProvider.Current, _username, _password, _tokenFactory, _logger, MediaCredentials, soapCredentials);
 
       if (service != null)
       {

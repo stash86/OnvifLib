@@ -27,6 +27,7 @@ public sealed partial class DeviceEntry : ObservableObject
   [ObservableProperty] private string? _xaddr;
   internal bool AllowPlaintextBasic { get; set; }
   internal string[] ApprovedMediaOrigins { get; set; } = [];
+  internal string[] ApprovedSoapOrigins { get; set; } = [];
   [ObservableProperty] private string _user = "admin";
   [ObservableProperty] private string _password = "";
   [ObservableProperty] private bool _rememberPassword;
@@ -109,6 +110,7 @@ public sealed partial class DeviceEntry : ObservableObject
     Xaddr = Xaddr,
     AllowPlaintextBasic = AllowPlaintextBasic,
     ApprovedMediaOrigins = [.. ApprovedMediaOrigins],
+    ApprovedSoapOrigins = [.. ApprovedSoapOrigins],
     User = User,
     DisplayName = DisplayName,
     RememberPassword = RememberPassword,
@@ -122,6 +124,7 @@ public sealed partial class DeviceEntry : ObservableObject
     Xaddr = saved.Xaddr,
     AllowPlaintextBasic = saved.AllowPlaintextBasic,
     ApprovedMediaOrigins = saved.ApprovedMediaOrigins is { } origins ? [.. origins] : [],
+    ApprovedSoapOrigins = saved.ApprovedSoapOrigins is { } soapOrigins ? [.. soapOrigins] : [],
     User = saved.User,
     Password = saved.RememberPassword ? saved.Password : "",
     RememberPassword = saved.RememberPassword,

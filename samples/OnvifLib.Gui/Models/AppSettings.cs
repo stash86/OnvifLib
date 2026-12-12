@@ -148,6 +148,7 @@ public sealed class AppSettings
       Xaddr = d.Xaddr,
       AllowPlaintextBasic = d.AllowPlaintextBasic,
       ApprovedMediaOrigins = d.ApprovedMediaOrigins,
+      ApprovedSoapOrigins = d.ApprovedSoapOrigins,
       User = d.User,
       DisplayName = d.DisplayName,
       RememberPassword = d.RememberPassword,

@@ -10,6 +10,7 @@ public sealed class SavedDevice
   public string? Xaddr { get; set; }
   public bool AllowPlaintextBasic { get; set; }
   public string[] ApprovedMediaOrigins { get; set; } = [];
+  public string[] ApprovedSoapOrigins { get; set; } = [];
   public string User { get; set; } = "admin";
   public string DisplayName { get; set; } = "";
   public bool RememberPassword { get; set; }

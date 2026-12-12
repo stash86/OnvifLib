@@ -8,6 +8,7 @@ namespace OnvifLib.Tests;
 public class DeviceMediaAccessTests
 {
   private const string Recorder = "rtsp://recorder.example.test:8554";
+  private const string EventHost = "https://events.example.test:8443";
   private readonly DeviceListViewModel _devices;
 
   public DeviceMediaAccessTests()
@@ -64,18 +65,29 @@ public class DeviceMediaAccessTests
   public void ApprovalPersistsOnItsDeviceOnlyAndClearingItRevokesAccess()
   {
     _devices.MediaOriginsText = Recorder;
+    _devices.SoapOriginsText = EventHost;
     _devices.ApplyMediaOriginsCommand.Execute(null);
     var saved = Assert.Single(_devices.Snapshot());
     var restored = DeviceEntry.FromSaved(saved);
     var policy = CameraSession.CreateMediaCredentials(Camera.CreateUrl(restored.Ip, restored.Port), restored.ApprovedMediaOrigins);
     Assert.True(policy.AllowsStream(new Uri(Recorder + "/live")));
+    var soap = CameraSession.CreateSoapCredentials(Camera.CreateUrl(restored.Ip, restored.Port), restored.ApprovedSoapOrigins);
+    Assert.True(soap.AllowsEndpoint(new Uri(EventHost + "/events/1")));
+    Assert.False(policy.AllowsSnapshot(new Uri(EventHost + "/snapshot")));
     Assert.False(policy.AllowsStream(new Uri("rtsp://recorder.example.test:9554/live")));
 
     var other = _devices.AddOrUpdate("192.0.2.2", 80, null);
     Assert.Empty(other.ApprovedMediaOrigins);
     Assert.Empty(_devices.MediaOriginsText);
+    Assert.Empty(other.ApprovedSoapOrigins);
+    Assert.Empty(_devices.SoapOriginsText);
     _devices.Selected = _devices.Devices[0];
     Assert.Equal(Recorder, _devices.MediaOriginsText);
+    Assert.Equal(EventHost, _devices.SoapOriginsText);
+    _devices.SoapOriginsText = "";
+    _devices.ApplyMediaOriginsCommand.Execute(null);
+    Assert.Empty(_devices.Selected!.ApprovedSoapOrigins);
+    Assert.Equal(Recorder, Assert.Single(_devices.Selected.ApprovedMediaOrigins));
     _devices.MediaOriginsText = "";
     _devices.ApplyMediaOriginsCommand.Execute(null);
     Assert.Empty(_devices.Selected.ApprovedMediaOrigins);
@@ -87,7 +99,8 @@ public class DeviceMediaAccessTests
     var file = Path.GetTempFileName();
     var settings = new AppSettings
     {
-      Devices = [new SavedDevice { Ip = "192.0.2.1", Password = "dummy-session-secret", ApprovedMediaOrigins = [Recorder], AllowPlaintextBasic = true }],
+      Devices = [new SavedDevice { Ip = "192.0.2.1", Password = "dummy-session-secret", ApprovedMediaOrigins = [Recorder],
+        ApprovedSoapOrigins = [EventHost], AllowPlaintextBasic = true }],
     };
     try
     {
@@ -96,6 +109,7 @@ public class DeviceMediaAccessTests
       Assert.DoesNotContain("dummy-session-secret", json);
       var restored = Assert.Single(JsonSerializer.Deserialize<AppSettings>(json)!.Devices);
       Assert.Equal(Recorder, Assert.Single(restored.ApprovedMediaOrigins));
+      Assert.Equal(EventHost, Assert.Single(restored.ApprovedSoapOrigins));
       Assert.True(restored.AllowPlaintextBasic);
       settings.TimeoutSeconds = double.NaN;
       Assert.NotNull(settings.Save(file));
@@ -123,8 +137,10 @@ public class DeviceMediaAccessTests
   {
     _devices.Selected!.State = DeviceConnectionState.Connecting;
     _devices.MediaOriginsText = Recorder;
+    _devices.SoapOriginsText = EventHost;
     _devices.ApplyMediaOriginsCommand.Execute(null);
     Assert.Empty(_devices.Selected.ApprovedMediaOrigins);
+    Assert.Empty(_devices.Selected.ApprovedSoapOrigins);
   }
 
   [Fact]
@@ -153,11 +169,34 @@ public class DeviceMediaAccessTests
   public void ChangingTheCameraOriginDiscardsItsApprovals()
   {
     _devices.MediaOriginsText = Recorder;
+    _devices.SoapOriginsText = EventHost;
     _devices.ApplyMediaOriginsCommand.Execute(null);
     _devices.Ip = "192.0.2.3";
     _devices.ApplyCommand.Execute(null);
     Assert.Empty(Assert.Single(_devices.Snapshot()).ApprovedMediaOrigins);
     Assert.Empty(_devices.MediaOriginsText);
+    Assert.Empty(Assert.Single(_devices.Snapshot()).ApprovedSoapOrigins);
+    Assert.Empty(_devices.SoapOriginsText);
+  }
+
+  [Fact]
+  public void InvalidSoapOriginLeavesBothApprovalListsIntactAndKeepsSecretsOutOfErrors()
+  {
+    const string sensitive = "dummy-event-secret";
+    var encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(sensitive));
+    _devices.MediaOriginsText = Recorder;
+    _devices.SoapOriginsText = EventHost;
+    _devices.ApplyMediaOriginsCommand.Execute(null);
+    _devices.MediaOriginsText = "https://media.example.test";
+    _devices.SoapOriginsText = $"https://events2.example.test\nhttps://user:{sensitive}@example.test/?token={encoded}";
+    _devices.ApplyMediaOriginsCommand.Execute(null);
+
+    var device = Assert.Single(_devices.Snapshot());
+    Assert.Equal(Recorder, Assert.Single(device.ApprovedMediaOrigins));
+    Assert.Equal(EventHost, Assert.Single(device.ApprovedSoapOrigins));
+    Assert.Contains("SOAP server 2", _devices.MediaOriginsStatus);
+    Assert.DoesNotContain(sensitive, _devices.MediaOriginsStatus);
+    Assert.DoesNotContain(encoded, _devices.MediaOriginsStatus);
   }
 
   [Fact]
