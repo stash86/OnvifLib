@@ -58,9 +58,10 @@ public sealed partial class RecordingViewModel
   [RelayCommand]
   private async Task LoadRecordingOptionsAsync()
   {
-    if (Session?.Recording is not { } recording || EditRecordingToken is not { Length: > 0 } token) return;
+    if (Session is not { Recording: { } recording } session || EditRecordingToken is not { Length: > 0 } token) return;
+    var generation = _selectionGeneration;
     var (ok, o) = await Runner.RunAsync($"GetRecordingOptions [{token}]", () => recording.GetRecordingOptionsAsync(token));
-    if (!ok) return;
+    if (!ok || !IsCurrentSelection(session, generation) || EditRecordingToken != token) return;
     RecordingOptionsText = o is null
       ? "the camera reported no options for this recording"
       : $"spare jobs {o.JobSpare?.ToString() ?? "—"}, spare tracks {o.TrackSpareTotal?.ToString() ?? "—"} " +
@@ -72,10 +73,11 @@ public sealed partial class RecordingViewModel
   [RelayCommand]
   private async Task LoadJobConfigurationAsync()
   {
-    if (Session?.Recording is not { } recording || SelectedJob is not { } job) return;
+    if (Session is not { Recording: { } recording } session || SelectedJob is not { } job) return;
+    var generation = _selectionGeneration;
     var (ok, config) = await Runner.RunAsync($"GetRecordingJobConfiguration [{job.JobToken}]",
       () => recording.GetRecordingJobConfigurationAsync(job.JobToken));
-    if (!ok || config is null) return;
+    if (!ok || config is null || !IsCurrentSelection(session, generation) || !ReferenceEquals(SelectedJob, job)) return;
     EditJobMode = JobModes.FirstOrDefault(m => m.Equals(config.Mode, StringComparison.OrdinalIgnoreCase)) ?? config.Mode;
     EditJobPriority = config.Priority;
     EditJobSource = config.Sources.FirstOrDefault()?.SourceToken;
@@ -86,10 +88,11 @@ public sealed partial class RecordingViewModel
   [RelayCommand]
   private async Task LoadJobStateAsync()
   {
-    if (Session?.Recording is not { } recording || SelectedJob is not { } job) return;
+    if (Session is not { Recording: { } recording } session || SelectedJob is not { } job) return;
+    var generation = _selectionGeneration;
     var (ok, state) = await Runner.RunAsync($"GetRecordingJobState [{job.JobToken}]",
       () => recording.GetRecordingJobStateAsync(job.JobToken));
-    if (!ok) return;
+    if (!ok || !IsCurrentSelection(session, generation) || !ReferenceEquals(SelectedJob, job)) return;
     JobStateText = state is null
       ? "the camera reported no state"
       : $"{state.State}" + string.Concat(state.Sources.Select(src =>
@@ -100,56 +103,64 @@ public sealed partial class RecordingViewModel
   [RelayCommand]
   private async Task ApplyJobConfigurationAsync()
   {
-    if (Session?.Recording is not { } recording) return;
+    if (Session is not { Recording: { } recording } session) return;
+    var generation = _selectionGeneration;
     if (SelectedJob is not { } job) { Runner.Report("Select a job first", isError: true); return; }
     if (EditJobSource is not { Length: > 0 } source) { Runner.Report("Pick the profile the job records from", isError: true); return; }
     var config = new OnvifRecordingJobConfiguration(EditRecordingToken, EditJobMode, EditJobPriority,
       [new OnvifRecordingJobSource(source, RecordingService.SourceTypeProfile, null, [])]);
     if (!await dialogs.ConfirmAsync("Change a recording job",
           $"Set job {job.JobToken} to {config.Mode}, priority {config.Priority}, recording {source} into {config.RecordingToken}?" +
-          (config.Mode == "Idle" ? "\n\nIdle stops recording — footage from now on will not exist." : "")))
+          (config.Mode == "Idle" ? "\n\nIdle stops recording — footage from now on will not exist." : "")) ||
+        !IsCurrentSelection(session, generation))
       return;
     var (ok, _) = await Runner.RunAsync($"SetRecordingJobConfiguration [{job.JobToken}]",
       () => recording.SetRecordingJobConfigurationAsync(job.JobToken, config));
-    if (ok)
+    if (ok && IsCurrentSelection(session, generation))
     {
       await LoadRecordingsAsync();
-      await LoadJobStateAsync();
+      if (IsCurrentSelection(session, generation)) await LoadJobStateAsync();
     }
   }
 
   [RelayCommand]
   private async Task CreateJobAsync()
   {
-    if (Session?.Recording is not { } recording) return;
+    if (Session is not { Recording: { } recording } session) return;
+    var generation = _selectionGeneration;
     if (EditRecordingToken is not { Length: > 0 } target) { Runner.Report("Pick or type the recording the job writes to", isError: true); return; }
     if (EditJobSource is not { Length: > 0 } source) { Runner.Report("Pick the profile the job records from", isError: true); return; }
     var mode = EditJobMode;
     var priority = EditJobPriority;
     if (!await dialogs.ConfirmAsync("Create a recording job",
           $"Create a job recording {source} into {target}, {mode}, priority {priority}?" +
-          (mode == "Active" ? "\n\nActive starts writing to the camera's storage immediately." : "")))
+          (mode == "Active" ? "\n\nActive starts writing to the camera's storage immediately." : "")) ||
+        !IsCurrentSelection(session, generation))
       return;
     var (ok, created) = await Runner.RunAsync("CreateRecordingJob",
       () => recording.CreateRecordingJobAsync(target, mode, priority, source));
-    if (!ok) return;
+    if (!ok || !IsCurrentSelection(session, generation)) return;
     Runner.Report($"Created job {created.JobToken}" +
                   (created.Configuration.Sources.FirstOrDefault()?.SourceToken is { } stored && stored != source
                     ? $" — the camera chose {stored} instead of {source}"
                     : ""));
     await LoadRecordingsAsync();
-    SelectedJob = Jobs.FirstOrDefault(j => j.JobToken == created.JobToken);
+    if (IsCurrentSelection(session, generation))
+      SelectedJob = Jobs.FirstOrDefault(j => j.JobToken == created.JobToken);
   }
 
   [RelayCommand]
   private async Task DeleteJobAsync()
   {
-    if (Session?.Recording is not { } recording) return;
+    if (Session is not { Recording: { } recording } session) return;
+    var generation = _selectionGeneration;
     if (SelectedJob is not { } job) { Runner.Report("Select a job first", isError: true); return; }
     if (!await dialogs.ConfirmAsync("Delete a recording job",
-          $"Delete job {job.JobToken}? The camera stops recording through it; footage already recorded stays."))
+          $"Delete job {job.JobToken}? The camera stops recording through it; footage already recorded stays.") ||
+        !IsCurrentSelection(session, generation))
       return;
-    if (await Runner.RunAsync($"DeleteRecordingJob [{job.JobToken}]", () => recording.DeleteRecordingJobAsync(job.JobToken)))
+    if (await Runner.RunAsync($"DeleteRecordingJob [{job.JobToken}]", () => recording.DeleteRecordingJobAsync(job.JobToken)) &&
+        IsCurrentSelection(session, generation))
     {
       JobStateText = "";
       await LoadRecordingsAsync();
@@ -159,15 +170,17 @@ public sealed partial class RecordingViewModel
   [RelayCommand]
   private async Task CreateRecordingAsync()
   {
-    if (Session?.Recording is not { } recording) return;
+    if (Session is not { Recording: { } recording } session) return;
+    var generation = _selectionGeneration;
     var name = NewRecordingName.Trim();
     var content = NewRecordingContent.Trim();
     var retention = NewRecordingRetention.Trim();
     if (!await dialogs.ConfirmAsync("Create a recording",
-          $"Create recording '{name}' with retention {retention} on the camera's storage?"))
+          $"Create recording '{name}' with retention {retention} on the camera's storage?") ||
+        !IsCurrentSelection(session, generation))
       return;
     var (ok, token) = await Runner.RunAsync("CreateRecording", () => recording.CreateRecordingAsync(name, content, retention));
-    if (!ok) return;
+    if (!ok || !IsCurrentSelection(session, generation)) return;
     Runner.Report($"Created recording {token}");
     EditRecordingToken = token ?? "";
     await LoadRecordingsAsync();
@@ -176,19 +189,23 @@ public sealed partial class RecordingViewModel
   [RelayCommand]
   private async Task CreateTrackAsync()
   {
-    if (Session?.Recording is not { } recording) return;
+    if (Session is not { Recording: { } recording } session) return;
+    var generation = _selectionGeneration;
     if (EditRecordingToken is not { Length: > 0 } target) { Runner.Report("Pick or type the recording to add a track to", isError: true); return; }
     var type = NewTrackType;
     var description = NewTrackDescription.Trim();
-    if (!await dialogs.ConfirmAsync("Add a track", $"Add a {type} track to {target}?"))
+    if (!await dialogs.ConfirmAsync("Add a track", $"Add a {type} track to {target}?") ||
+        !IsCurrentSelection(session, generation))
       return;
     var (ok, token) = await Runner.RunAsync($"CreateTrack [{target}]", () => recording.CreateTrackAsync(target, type, description));
-    if (ok) Runner.Report($"Created track {token}");
+    if (ok && IsCurrentSelection(session, generation)) Runner.Report($"Created track {token}");
   }
 
   private void ClearJobs()
   {
     EditRecordingToken = "";
+    EditJobMode = "Idle";
+    EditJobPriority = 1;
     EditJobSource = null;
     JobStateText = RecordingOptionsText = "";
     DynamicRecordings = DynamicTracks = false;

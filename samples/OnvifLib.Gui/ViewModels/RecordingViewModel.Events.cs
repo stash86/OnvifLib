@@ -28,17 +28,16 @@ public sealed partial class RecordingViewModel
   public string SelectedEventXml => SelectedEvent?.Event.MessageXml is { } xml ? XmlPretty.Format(xml) : "";
 
   /// <summary>Uses the same window and limit as the recording search, converted into the camera's clock.</summary>
-  [RelayCommand]
+  [RelayCommand(AllowConcurrentExecutions = true)]
   private async Task SearchEventsAsync()
   {
-    if (Session?.Search is not { } search || IsSearching) return;
-
-    _searchCancellation?.Cancel();
-    _searchCancellation = new CancellationTokenSource();
-    var token = _searchCancellation.Token;
-
-    var from = ToCameraClock(FromDate.UtcDateTime);
-    var to = ToCameraClock(ToDate.UtcDateTime);
+    if (Session is not { Search: { } search } session || IsSearching) return;
+    var generation = _selectionGeneration;
+    var offset = session.ClockOffset;
+    var from = FromDate.UtcDateTime + offset;
+    var to = ToDate.UtcDateTime + offset;
+    var includeStartState = IncludeStartState;
+    var maxResults = MaxResults;
     var recording = OnlySelectedRecording ? SelectedFound?.RecordingToken ?? SelectedRecording?.RecordingToken : null;
     if (OnlySelectedRecording && recording is null)
     {
@@ -46,19 +45,21 @@ public sealed partial class RecordingViewModel
       return;
     }
 
-    IsSearching = true;
+    var source = BeginSearch();
+    var token = source.Token;
     try
     {
       var (ok, events) = await Runner.RunAsync($"FindEvents {from:yyyy-MM-dd HH:mm} … {to:yyyy-MM-dd HH:mm} (camera clock)",
-        () => search.FindEventsAsync(from, to, recording, IncludeStartState, MaxResults, token));
-      if (!ok || events is null) return;
+        () => search.FindEventsAsync(from, to, recording, includeStartState, maxResults, token));
+      if (!ok || events is null || token.IsCancellationRequested || !IsCurrentSelection(session, generation)) return;
+      SelectedEvent = null;
       EdgeEvents.Clear();
-      foreach (var e in events) EdgeEvents.Add(new EdgeEventRow(e, ToOurClock(e.Time)));
+      foreach (var e in events) EdgeEvents.Add(new EdgeEventRow(e, e.Time - offset));
       EventsSummary = events.Count == 0
         ? "no events stored in this window"
         : $"{events.Count} event(s), {events.Select(e => e.Topic).Distinct().Count()} topic(s)";
     }
-    finally { IsSearching = false; }
+    finally { EndSearch(source); }
   }
 
   private void ClearEvents()

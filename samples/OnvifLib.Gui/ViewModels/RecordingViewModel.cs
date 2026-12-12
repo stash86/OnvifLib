@@ -18,7 +18,7 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   : TabViewModelBase("Profile G", runner, logger)
 {
   private CancellationTokenSource? _searchCancellation;
-  private int _replayGeneration;
+  private int _selectionGeneration;
 
   public ObservableCollection<OnvifEdgeRecordingConfiguration> Recordings { get; } = [];
   public ObservableCollection<OnvifEdgeRecordingJob> Jobs { get; } = [];
@@ -62,20 +62,28 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
       ? "This camera advertises none of the Profile G services (recording, search, replay), so it keeps no archive we can reach."
       : null;
 
-  protected override void OnConnected(CameraSession session) => ClockText = Describe(session.ClockOffset);
+  protected override void OnConnected(CameraSession session)
+  {
+    ClockText = Describe(session.ClockOffset);
+    OnPropertyChanged(nameof(JobSources));
+  }
 
   public override async Task ActivateAsync()
   {
-    if (!IsAvailable) return;
+    if (!IsAvailable || Session is not { } session) return;
+    var generation = _selectionGeneration;
     await LoadRecordingsAsync();
+    if (!IsCurrentSelection(session, generation)) return;
     await LoadSummaryAsync();
-    await LoadReplayCapabilitiesAsync();
+    if (IsCurrentSelection(session, generation)) await LoadReplayCapabilitiesAsync();
   }
 
   protected override void OnCleared()
   {
-    _replayGeneration++;
-    _searchCancellation?.Cancel();
+    InvalidateSelection();
+    SelectedRecording = null;
+    SelectedJob = null;
+    SelectedFound = null;
     Recordings.Clear();
     Jobs.Clear();
     Found.Clear();
@@ -90,9 +98,39 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
 
   public override async Task ShutdownAsync()
   {
-    _replayGeneration++;
-    _searchCancellation?.Cancel();
+    InvalidateSelection();
     if (Video is not null) await Video.StopInternalAsync();
+  }
+
+  // A connected camera can be selected again while a call from its previous selection drains.
+  private bool IsCurrentSelection(CameraSession session, int generation) =>
+    generation == _selectionGeneration && ReferenceEquals(Session, session);
+
+  private void InvalidateSelection()
+  {
+    _selectionGeneration++;
+    var search = _searchCancellation;
+    _searchCancellation = null;
+    search?.Cancel();
+    IsSearching = false;
+  }
+
+  private CancellationTokenSource BeginSearch()
+  {
+    var source = new CancellationTokenSource();
+    _searchCancellation = source;
+    IsSearching = true;
+    return source;
+  }
+
+  private void EndSearch(CancellationTokenSource source)
+  {
+    if (ReferenceEquals(_searchCancellation, source))
+    {
+      _searchCancellation = null;
+      IsSearching = false;
+    }
+    source.Dispose();
   }
 
   private static bool IsPlaceholder(DateTime t) => t.Year < 2005 || t.Year >= 2038;
@@ -109,11 +147,20 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   // ── recording service ──────────────────────────────────────────────────────────
 
   [RelayCommand]
-  private async Task LoadRecordingsAsync()
-  {
-    if (Session?.Recording is not { } recording) return;
+  private Task LoadRecordingsAsync() =>
+    Session?.Recording is { } recording
+      ? ReadRecordingsAsync(recording.GetServiceCapabilitiesAsync, recording.GetRecordingsAsync, recording.GetRecordingJobsAsync)
+      : Task.CompletedTask;
 
-    var (okCaps, caps) = await Runner.RunAsync("GetServiceCapabilities (recording)", recording.GetServiceCapabilitiesAsync);
+  internal async Task ReadRecordingsAsync(
+    Func<Task<(bool DynamicRecordings, bool DynamicTracks, int MaxRecordings)>> readCapabilities,
+    Func<Task<List<OnvifEdgeRecordingConfiguration>>> readRecordings,
+    Func<Task<List<OnvifEdgeRecordingJob>>> readJobs)
+  {
+    if (Session is not { } session) return;
+    var generation = _selectionGeneration;
+    var (okCaps, caps) = await Runner.RunAsync("GetServiceCapabilities (recording)", readCapabilities);
+    if (!IsCurrentSelection(session, generation)) return;
     if (okCaps)
     {
       CapabilitiesText = $"dynamic recordings: {(caps.DynamicRecordings ? "yes" : "no")}, " +
@@ -124,20 +171,21 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
 
     // Selections survive a reload, so a command that refreshes the lists after a write does not
     // leave the next command (Delete job, say) with nothing selected and nothing to do.
-    var keepRecording = SelectedRecording?.RecordingToken;
-    var keepJob = SelectedJob?.JobToken;
-
-    var (ok, list) = await Runner.RunAsync("GetRecordings", recording.GetRecordingsAsync);
+    var (ok, list) = await Runner.RunAsync("GetRecordings", readRecordings);
+    if (!IsCurrentSelection(session, generation)) return;
     if (ok && list is not null)
     {
+      var keepRecording = SelectedRecording?.RecordingToken;
       Recordings.Clear();
       foreach (var item in list) Recordings.Add(item);
       SelectedRecording = Recordings.FirstOrDefault(r => r.RecordingToken == keepRecording);
     }
 
-    var (okJobs, jobs) = await Runner.RunAsync("GetRecordingJobs", recording.GetRecordingJobsAsync);
+    var (okJobs, jobs) = await Runner.RunAsync("GetRecordingJobs", readJobs);
+    if (!IsCurrentSelection(session, generation)) return;
     if (okJobs && jobs is not null)
     {
+      var keepJob = SelectedJob?.JobToken;
       Jobs.Clear();
       foreach (var job in jobs) Jobs.Add(job);
       SelectedJob = Jobs.FirstOrDefault(j => j.JobToken == keepJob);
@@ -152,30 +200,34 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
 
   private async Task SetJobModeAsync(string mode)
   {
-    if (Session?.Recording is not { } recording || SelectedJob is not { } job) return;
+    if (Session is not { Recording: { } recording } session || SelectedJob is not { } job) return;
+    var generation = _selectionGeneration;
 
     if (!await dialogs.ConfirmAsync($"Set the recording job to {mode}",
           $"This job controls whether the camera records to its own storage.\n\n" +
-          $"Setting it to {mode} {(mode == "Idle" ? "stops recording — footage from now on will not exist" : "starts recording")}."))
+          $"Setting it to {mode} {(mode == "Idle" ? "stops recording — footage from now on will not exist" : "starts recording")}.") ||
+        !IsCurrentSelection(session, generation))
       return;
 
     if (await Runner.RunAsync($"SetRecordingJobMode = {mode}",
-          () => recording.SetRecordingJobModeAsync(job.JobToken, mode)))
+          () => recording.SetRecordingJobModeAsync(job.JobToken, mode)) && IsCurrentSelection(session, generation))
       await LoadRecordingsAsync();
   }
 
   [RelayCommand]
   private async Task DeleteRecordingAsync()
   {
-    if (Session?.Recording is not { } recording || SelectedRecording is not { } target) return;
+    if (Session is not { Recording: { } recording } session || SelectedRecording is not { } target) return;
+    var generation = _selectionGeneration;
 
     if (!await dialogs.ConfirmAsync("Delete a recording",
           $"Delete “{(string.IsNullOrWhiteSpace(target.SourceName) ? "this recording" : target.SourceName)}” from the camera's storage?\n\n" +
-          "The footage is erased on the device. There is no undo."))
+          "The footage is erased on the device. There is no undo.") ||
+        !IsCurrentSelection(session, generation))
       return;
 
     if (await Runner.RunAsync($"DeleteRecording [{(string.IsNullOrWhiteSpace(target.SourceName) ? "recording" : target.SourceName)}]",
-          () => recording.DeleteRecordingAsync(target.RecordingToken)))
+          () => recording.DeleteRecordingAsync(target.RecordingToken)) && IsCurrentSelection(session, generation))
       await LoadRecordingsAsync();
   }
 
@@ -184,10 +236,11 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   [RelayCommand]
   private async Task LoadSummaryAsync()
   {
-    if (Session?.Search is not { } search) return;
+    if (Session is not { Search: { } search } session) return;
+    var generation = _selectionGeneration;
 
     var (ok, summary) = await Runner.RunAsync("GetRecordingSummary", search.GetRecordingSummaryAsync);
-    if (!ok) return;
+    if (!ok || !IsCurrentSelection(session, generation)) return;
     if (summary is null) { SummaryText = "the camera returned no summary"; return; }
 
     SummaryText = $"{summary.NumberRecordings} recording(s); camera clock " +
@@ -202,27 +255,30 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
     if (summary.DataUntil is { } until && !IsPlaceholder(until)) ToDate = new DateTimeOffset(ToOurClock(until), TimeSpan.Zero).ToLocalTime();
   }
 
-  [RelayCommand]
-  private async Task SearchAsync()
+  [RelayCommand(AllowConcurrentExecutions = true)]
+  private Task SearchAsync() =>
+    Session?.Search is { } search
+      ? FindRecordingsAsync((from, to, limit, token) => search.FindRecordingsAsync(from, to, null, limit, token))
+      : Task.CompletedTask;
+
+  internal async Task FindRecordingsAsync(Func<DateTime, DateTime, int, CancellationToken, Task<List<OnvifEdgeRecording>>> find)
   {
-    if (Session?.Search is not { } search || IsSearching) return;
-
-    _searchCancellation?.Cancel();
-    _searchCancellation = new CancellationTokenSource();
-    var token = _searchCancellation.Token;
-
+    if (Session is not { } session || IsSearching) return;
+    var generation = _selectionGeneration;
     var from = ToCameraClock(FromDate.UtcDateTime);
     var to = ToCameraClock(ToDate.UtcDateTime);
-
-    IsSearching = true;
+    var limit = MaxResults;
+    var source = BeginSearch();
+    var token = source.Token;
     try
     {
       // One of the few library calls that takes a cancellation token, and it needs one: it polls
       // the device until it finishes, which on a full SD card is tens of seconds.
       var (ok, results) = await Runner.RunAsync($"FindRecordings {from:yyyy-MM-dd HH:mm} … {to:yyyy-MM-dd HH:mm} (camera clock)",
-        () => search.FindRecordingsAsync(from, to, null, MaxResults, token));
-      if (!ok || results is null) return;
+        () => find(from, to, limit, token));
+      if (!ok || results is null || token.IsCancellationRequested || !IsCurrentSelection(session, generation)) return;
 
+      SelectedFound = null;
       Found.Clear();
       foreach (var item in results) Found.Add(item);
 
@@ -231,7 +287,7 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
       Intervals.Clear();
       foreach (var interval in SearchService.ToIntervals(results, to)) Intervals.Add(interval);
     }
-    finally { IsSearching = false; }
+    finally { EndSearch(source); }
   }
 
   [RelayCommand]
@@ -241,19 +297,23 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   {
     Tracks.Clear();
     if (value is null) return;
-    _ = LoadRecordingInformationAsync();
     foreach (var track in value.Tracks) Tracks.Add(track);
+    _ = LoadRecordingInformationAsync();
   }
 
   [RelayCommand]
-  private async Task LoadRecordingInformationAsync()
-  {
-    if (Session?.Search is not { } search || SelectedFound is not { } found) return;
+  private Task LoadRecordingInformationAsync() =>
+    Session?.Search is { } search && SelectedFound is { } found
+      ? ReadRecordingInformationAsync(found, () => search.GetRecordingInformationAsync(found.RecordingToken))
+      : Task.CompletedTask;
 
+  internal async Task ReadRecordingInformationAsync(OnvifEdgeRecording found, Func<Task<OnvifEdgeRecording?>> readInformation)
+  {
+    if (Session is not { } session) return;
+    var generation = _selectionGeneration;
     var label = string.IsNullOrWhiteSpace(found.SourceName) ? found.RecordingToken : found.SourceName;
-    var (ok, info) = await Runner.RunAsync($"GetRecordingInformation [{label}]",
-      () => search.GetRecordingInformationAsync(found.RecordingToken));
-    if (!ok) return;
+    var (ok, info) = await Runner.RunAsync($"GetRecordingInformation [{label}]", readInformation);
+    if (!ok || !IsCurrentSelection(session, generation) || !ReferenceEquals(SelectedFound, found)) return;
 
     if (info is not null)
     {
@@ -272,10 +332,11 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
   [RelayCommand]
   private async Task LoadReplayCapabilitiesAsync()
   {
-    if (Session?.Replay is not { } replay) return;
+    if (Session is not { Replay: { } replay } session) return;
+    var generation = _selectionGeneration;
 
     var (ok, caps) = await Runner.RunAsync("GetServiceCapabilities (replay)", replay.GetServiceCapabilitiesAsync);
-    if (!ok) return;
+    if (!ok || !IsCurrentSelection(session, generation)) return;
 
     ReplayCapabilitiesText = caps is null
       ? "the camera returned no replay capabilities"
@@ -306,15 +367,13 @@ public sealed partial class RecordingViewModel(OperationRunner runner, UiLogger 
 
   internal async Task ResolveAndPlayReplayAsync(CameraSession session, string label, Func<Task<string>> resolveUri, Func<string, Task> play)
   {
-    // A still-connected camera can be selected again before its old single-use URI arrives.
-    // Each request belongs to the selection that started it, even if the session is reused.
-    var generation = _replayGeneration;
+    var generation = _selectionGeneration;
     var (ok, uri) = await Runner.RunAsync($"GetReplayUri [{label}]", async () =>
     {
       var reported = await resolveUri();
       return RtspCredentials.ForCamera(reported, session.Camera);
     });
-    if (!ok || uri is null || generation != _replayGeneration || !ReferenceEquals(session, Session)) return;
+    if (!ok || uri is null || !IsCurrentSelection(session, generation)) return;
 
     ReplayUri = RtspCredentials.Mask(uri);
     await play(uri);
