@@ -1,6 +1,6 @@
-﻿using System.ServiceModel.Channels;
+﻿using System.Net;
 using System.ServiceModel;
-
+using System.ServiceModel.Channels;
 
 namespace OnvifLib
 {
@@ -15,9 +15,6 @@ namespace OnvifLib
         where TInterface : class
         where TClient : ClientBase<TInterface>, TInterface
     {
-      var clientInspector = new CustomMessageInspector(logger);
-      var behavior = new CustomEndpointBehavior(clientInspector);
-
       var serviceBinding = CustomBindingProvider.ForService(binding, endpoint.Uri.OriginalString);
       var client = (TClient)Activator.CreateInstance(typeof(TClient), serviceBinding, endpoint)!;
 
@@ -28,12 +25,20 @@ namespace OnvifLib
       client.ClientCredentials.HttpDigest.ClientCredential.UserName = username;
       client.ClientCredentials.HttpDigest.ClientCredential.Password = password;
 
-      if (_securityToken != null)
-        clientInspector.Headers.Add(new DigestSecurityHeader(client.ClientCredentials.HttpDigest.ClientCredential, _securityToken));
-
-      client.Endpoint.EndpointBehaviors.Add(behavior);
+      var inspector = CreateMessageInspector(client.ClientCredentials.HttpDigest.ClientCredential);
+      client.Endpoint.EndpointBehaviors.Add(new CustomEndpointBehavior(inspector));
 
       return client;
+    }
+
+    internal CustomMessageInspector CreateMessageInspector(NetworkCredential credential)
+    {
+      var token = _securityToken;
+      return new CustomMessageInspector(logger)
+      {
+        CreateSecurityHeader = token is null ? null : () =>
+          new DigestSecurityHeader(credential, token.CurrentServerTime, SecurityToken.CreateNonce())
+      };
     }
 
     public void SetSecurityToken(SecurityToken? token)

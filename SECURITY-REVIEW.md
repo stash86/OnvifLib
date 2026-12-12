@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-009, FIND-011 and FIND-012.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-009 and FIND-011 through FIND-013.
 
 ## Highest priority findings
 
@@ -78,7 +78,9 @@ At the reviewed commit, the selected workflow ref supplied the source while a se
 
 ### FIND-013 SOAP authentication reuses nonces across requests
 
-The library caches an authentication token and reuses its nonce in later requests. Cameras enforcing WS-Security replay protection can consequently reject legitimate calls. Generate a fresh cryptographically random nonce for each outgoing message. [Token caching](Camera.cs#L33) · [Header serialization](Security/DigestSecurityHeader.cs#L45) · [WS-Security UsernameToken requirement](https://docs.oasis-open.org/wss-m/wss/v1.1.1/os/wss-UsernameTokenProfile-v1.1.1-os.html)
+**Fixed after the reviewed commit.** Every outgoing SOAP UsernameToken gets a fresh 20-byte cryptographic nonce and a timestamp based on the camera's clock. The nonce, timestamp and password digest stay together when WCF buffers or serializes the same request again. Typed clients and the raw Device I/O fallback use the same send path. [Client factory](OnvifClientFactory.cs) · [Regression tests](tests/OnvifLib.Tests/UsernameTokenTests.cs)
+
+At the reviewed commit, clients reused the cached token's nonce across requests. Cameras enforcing replay protection could reject subsequent legitimate calls. [Original header serialization](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/Security/DigestSecurityHeader.cs#L45) · [WS-Security UsernameToken profile](https://docs.oasis-open.org/wss-m/wss/v1.1.1/os/wss-UsernameTokenProfile-v1.1.1-os.html)
 
 ## Validation scope
 

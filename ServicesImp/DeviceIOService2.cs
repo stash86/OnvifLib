@@ -175,10 +175,7 @@ namespace OnvifLib
       factory.Credentials.HttpDigest.ClientCredential.UserName = _username;
       factory.Credentials.HttpDigest.ClientCredential.Password = _password;
 
-      var inspector = new CustomMessageInspector(_logger);
-      var securityToken = _onvifClientFactory.GetSecurityToken();
-      if (securityToken != null)
-        inspector.Headers.Add(new DigestSecurityHeader(new System.Net.NetworkCredential(_username, _password), securityToken));
+      var inspector = _onvifClientFactory.CreateMessageInspector(factory.Credentials.HttpDigest.ClientCredential);
       factory.Endpoint.EndpointBehaviors.Add(new CustomEndpointBehavior(inspector));
 
       IRequestChannel? channel = null;

@@ -41,9 +41,7 @@ namespace OnvifLib
         else
         {
           var deviceTime = await GetDeviceTimeAsync();
-          var nonce = new byte[20];
-          Random.Shared.NextBytes(nonce);
-          token = new SecurityToken(deviceTime, nonce);
+          token = new SecurityToken(deviceTime);
         }
         _onvifClientFactory.SetSecurityToken(token);
       }

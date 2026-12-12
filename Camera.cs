@@ -44,10 +44,7 @@ public partial class Camera
       var resolvedTime = deviceTime ?? System.DateTime.UtcNow;
       _deviceClockOffset = resolvedTime - System.DateTime.UtcNow;
 
-      var nonce = new byte[20];
-      Random.Shared.NextBytes(nonce);
-
-      var token = new SecurityToken(resolvedTime, nonce);
+      var token = new SecurityToken(resolvedTime);
 
       _onvifClientFactory.SetSecurityToken(token);
     }
@@ -300,9 +297,7 @@ public partial class Camera
   private SecurityToken MakeSecurityToken()
   {
     var approxDeviceTime = System.DateTime.UtcNow + _deviceClockOffset;
-    var nonce = new byte[20];
-    Random.Shared.NextBytes(nonce);
-    return new SecurityToken(approxDeviceTime, nonce);
+    return new SecurityToken(approxDeviceTime);
   }
 
   private async Task InitAsync()

@@ -10,6 +10,7 @@ namespace OnvifLib
     private readonly IOnvifLogger? _logger = DiagnosticUrls.ForSoap(logger);
 
     public List<MessageHeader> Headers { get; } = new List<MessageHeader>();
+    internal Func<MessageHeader>? CreateSecurityHeader { get; init; }
 
     public void AfterReceiveReply(ref Message reply, object correlationState)
     {
@@ -31,9 +32,9 @@ namespace OnvifLib
 
     public object BeforeSendRequest(ref Message request, IClientChannel channel)
     {
-      if (Headers == null)
-        return request;
-
+      // WCF may serialize a buffered request several times. Give each message one stable UsernameToken.
+      if (CreateSecurityHeader is { } createHeader)
+        request.Headers.Insert(0, createHeader());
       foreach (var header in Headers)
         request.Headers.Insert(0, header);
 
