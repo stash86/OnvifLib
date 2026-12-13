@@ -19,6 +19,38 @@ for name in build msi snap release; do
   fi
 done
 
+props="$root/samples/OnvifLib.Gui/ffmpeg.props"
+for rid in linux-x64 win-x64; do
+  read -r url sha < <(job build | awk -v rid="$rid" '
+    $1 == "-" && $2 == "rid:" { active = ($3 == rid) }
+    active && $1 == "ffmpeg_url:" { url = $2 }
+    active && $1 == "ffmpeg_sha:" { sha = $2 }
+    END { print url, sha }
+  ')
+  archive=${url##*/}
+  if [[ ! "$sha" =~ ^[0-9a-f]{64}$ || ! "$archive" =~ ^ffmpeg-n8\.1\.([0-9]+)- ]]; then
+    echo "$rid requires a reviewed FFmpeg 8.1 archive and a SHA-256 digest" >&2
+    exit 1
+  fi
+  patch=${BASH_REMATCH[1]}
+  # This retained 8.1.3 build already includes the RTSP backport e600aca961.
+  if (( 10#$patch < 4 )) && [[ "$archive" != ffmpeg-n8.1.3-1018-g945159fc5b-* ]]; then
+    echo "$rid pins FFmpeg 8.1.$patch without a verified backport of the 8.1.4 RTSP fix" >&2
+    exit 1
+  fi
+  if [[ "$rid" == win-x64 ]]; then
+    grep -Fq "<FfmpegWinX64Url>$url</FfmpegWinX64Url>" "$props" &&
+      grep -Fq "<FfmpegWinX64Sha256>$sha</FfmpegWinX64Sha256>" "$props" || {
+        echo "Windows publish, MSI, and release ZIP must use the same FFmpeg pin" >&2
+        exit 1
+      }
+  fi
+done
+if ! grep -Eq '<FfmpegWinX64ExeSha256>[0-9a-f]{64}</FfmpegWinX64ExeSha256>' "$props"; then
+  echo "Windows packaging requires a SHA-256 digest for the bundled ffmpeg.exe" >&2
+  exit 1
+fi
+
 release=$(job release)
 grep -Fq "if: needs.resolve.outputs.tag != ''" <<< "$release"
 grep -Fq 'tag_name: ${{ needs.resolve.outputs.tag }}' <<< "$release"

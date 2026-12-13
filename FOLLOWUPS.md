@@ -11,6 +11,7 @@
 - **FIND-025** Selecting a recording in Search leaves the job editor’s recording token on its previous value. Copy the selected search token into the editor so users can choose a target on cameras that list recordings only through Search. [Search selection](samples/OnvifLib.Gui/ViewModels/RecordingViewModel.cs) · [Job editor](samples/OnvifLib.Gui/ViewModels/RecordingViewModel.Jobs.cs)
 - **FIND-026** Discard a Media tab profile refresh that finishes after a camera switch. It can replace the new camera’s profiles with the previous camera’s list and request a stream URL with the wrong profile token. [Media profile refresh](samples/OnvifLib.Gui/ViewModels/MediaViewModel.cs)
 - **FIND-030** Check the test SDK’s compatibility with .NET 10. VSTest reports a missing `VSTEST_ARTIFACTS_DIRECTORY` and falls back to a temporary directory on every test run. [Test project](tests/OnvifLib.Tests/OnvifLib.Tests.csproj)
+- **FIND-031** Preserve partial downloads of the pinned FFmpeg archive between Windows builds. The bundler deletes an incomplete ZIP during its cache check, so rerunning the build restarts an interrupted download. [Windows bundler](samples/OnvifLib.Gui.Setup/bundle-ffmpeg.ps1)
 
 ## Completed
 

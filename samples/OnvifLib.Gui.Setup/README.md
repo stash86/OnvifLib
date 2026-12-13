@@ -6,9 +6,11 @@ portable copy; this is the path that lands in Program Files so Windows does not
 treat the binaries as "downloaded from the Internet."
 
 The payload is the self-contained `win-x64` publish folder plus the LGPL
-`ffmpeg/ffmpeg.exe` sidecar. The WiX build (and a Windows `dotnet publish -r win-x64`)
-download that binary if it is not already there, so an installed app can play
-video without a separate ffmpeg install. This project does not compile the GUI.
+`ffmpeg/ffmpeg.exe` sidecar. The WiX build and a Windows `dotnet publish -r win-x64`
+verify the sidecar's SHA-256 on every build. A matching executable can be reused
+offline. If it is missing or stale, the build installs the executable from the
+pinned archive, downloading the archive if needed. WiX packages the existing
+GUI publish folder. [Windows pins](../OnvifLib.Gui/ffmpeg.props)
 
 ## Build
 
@@ -27,8 +29,12 @@ dotnet build samples/OnvifLib.Gui.Setup/OnvifLib.Gui.Setup.wixproj `
 
 The MSI is `samples/OnvifLib.Gui.Setup/bin/Release/OnvifLib.Gui.msi`.
 ffmpeg is required: the build fails rather than ship a player that cannot play.
-The BtbN zip is cached under `artifacts/ffmpeg-cache/` so a dropped download can
-resume instead of starting over.
+With the default publish directory, the build caches the verified ZIP under
+`artifacts/ffmpeg-cache/` for reuse.
+
+For a custom archive, set `FfmpegWinX64Url` and `FfmpegWinX64Sha256` together.
+Set `FfmpegWinX64ExeSha256` to the hash of its extracted `ffmpeg.exe` to let
+subsequent builds reuse that executable without the ZIP.
 
 `GuiPublishDir` overrides the harvest folder if the publish output lives
 somewhere else. `Version` must be `major.minor.build` — MSI has no prerelease

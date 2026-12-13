@@ -2,7 +2,7 @@
 
 Reviewed commit `8eb740eaa89bf3e2d81d9385ce85232dd69f9f52` on December 10, 2026.
 
-The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-009 and FIND-011 through FIND-013.
+The source review found no evidence of a deliberate backdoor. At the reviewed commit, the most urgent risks were sending a camera password to the wrong device and writing past a native bitmap buffer when video playback restarted. Fixes are recorded under FIND-001 through FIND-013.
 
 ## Highest priority findings
 
@@ -64,7 +64,9 @@ At the reviewed commit, removing the final camera left its credentials in the ed
 
 ### FIND-010 The pinned FFmpeg build predates an RTSP security fix
 
-The Windows and Linux release recipes pin an FFmpeg 8.1.3-based build that predates the fix for CVE-2026-135705. An H.264 camera stream can trigger an out-of-bounds read and crash the playback process. Update both archive pins and hashes to builds containing the fix, and replace stale FFmpeg executables when publishing locally. [Release pins](.github/workflows/release-gui.yml#L80) · [Windows packaging pin](samples/OnvifLib.Gui/ffmpeg.props#L9) · [CVE record](https://security-tracker.debian.org/tracker/CVE-2026-135705) · [FFmpeg 8.1.4 changelog](https://github.com/FFmpeg/FFmpeg/blob/n8.1.4/Changelog#L693)
+**Fixed after the reviewed commit.** Windows and Linux builds pin the static LGPL archives for FFmpeg `n8.1.3-1018-g945159fc5b` by SHA-256. This revision includes the 8.1 branch backport for CVE-2026-135705. Windows publish and MSI builds also check the executable’s SHA-256 before reusing it and replace stale copies from the verified archive. [Upstream fix ancestry](https://github.com/FFmpeg/FFmpeg/compare/e600aca961e1837708236a48e1815f9801cb2c3f...945159fc5b) · [Release pins](.github/workflows/release-gui.yml#L79) · [Windows pins](samples/OnvifLib.Gui/ffmpeg.props) · [Packaging tests](tests/bundle-ffmpeg.ps1)
+
+At the reviewed commit, packages used FFmpeg commit `46d899d7a0`, which could read past a buffer and crash playback while opening an H.264 camera stream. Local Windows builds also reused any existing `ffmpeg.exe` in the publish directory. [Original release pins](https://github.com/treealarm/OnvifLib/blob/8eb740eaa89bf3e2d81d9385ce85232dd69f9f52/.github/workflows/release-gui.yml#L80) · [CVE record](https://security-tracker.debian.org/tracker/CVE-2026-135705)
 
 ### FIND-011 A manual release can publish binaries from the wrong commit
 

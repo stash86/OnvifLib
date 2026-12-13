@@ -5,17 +5,20 @@ param(
   [Parameter(Mandatory = $true)][string]$DestinationDir,
   [Parameter(Mandatory = $true)][string]$Url,
   [Parameter(Mandatory = $true)][string]$Sha256,
-  [string]$CacheDir = ''
+  [string]$CacheDir = '',
+  [ValidatePattern('^([0-9a-fA-F]{64})?$')][string]$ExeSha256
 )
 
 $ErrorActionPreference = 'Stop'
 $DestinationDir = $DestinationDir.Trim().Trim("'", '"').TrimEnd('\', '/')
 $DestinationDir = [IO.Path]::GetFullPath($DestinationDir)
 
-$destBin = Join-Path $DestinationDir 'ffmpeg\ffmpeg.exe'
-if (Test-Path -LiteralPath $destBin) {
-  Write-Host "ffmpeg already present: $destBin"
-  exit 0
+$outDir = Join-Path $DestinationDir 'ffmpeg'
+$destBin = Join-Path $outDir 'ffmpeg.exe'
+if ($ExeSha256 -and (Test-Path -LiteralPath $destBin -PathType Leaf) -and
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $destBin).Hash -eq $ExeSha256) {
+  Write-Host "Using verified ffmpeg: $destBin"
+  return
 }
 
 if (-not $CacheDir) {
@@ -25,27 +28,11 @@ $CacheDir = [IO.Path]::GetFullPath($CacheDir)
 New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
 $archive = Join-Path $CacheDir 'ffmpeg-win64-lgpl.zip'
 
-function Get-Sha256Hex([string]$Path) {
-  $sha = [System.Security.Cryptography.SHA256]::Create()
-  try {
-    $stream = [IO.File]::OpenRead($Path)
-    try {
-      return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
-    }
-    finally {
-      $stream.Dispose()
-    }
-  }
-  finally {
-    $sha.Dispose()
-  }
-}
-
 $expected = $Sha256.ToLowerInvariant()
 $needDownload = $true
 if (Test-Path -LiteralPath $archive) {
   Write-Host "Checking cached archive..."
-  $cached = Get-Sha256Hex $archive
+  $cached = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
   if ($cached -eq $expected) {
     Write-Host "Using cached ffmpeg archive: $archive"
     $needDownload = $false
@@ -66,31 +53,48 @@ if ($needDownload) {
   }
 }
 
-$actual = Get-Sha256Hex $archive
-if ($actual -ne $expected) {
-  Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
-  throw "ffmpeg archive checksum mismatch (expected $expected, got $actual). Deleted the cache; rebuild to download again."
-}
-
-$stage = Join-Path $CacheDir 'stage'
-if (Test-Path -LiteralPath $stage) {
-  Remove-Item -LiteralPath $stage -Recurse -Force
-}
-Expand-Archive -LiteralPath $archive -DestinationPath $stage -Force
-$exe = Get-ChildItem -LiteralPath $stage -Recurse -Filter 'ffmpeg.exe' |
-  Select-Object -First 1
-if (-not $exe) {
-  throw 'The archive downloaded, but it did not contain ffmpeg.exe.'
-}
-
-$outDir = Join-Path $DestinationDir 'ffmpeg'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $outDir 'ffmpeg.exe')
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$pending = Join-Path $outDir ([IO.Path]::GetRandomFileName())
+try {
+  # A concurrent publish can update the cache. Hash and extract from the same read-locked file.
+  $stream = [IO.File]::OpenRead($archive)
+  try {
+    $actual = (Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash
+    if ($actual -eq $expected) {
+      $stream.Position = 0
+      $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read, $true)
+      try {
+        $exe = $zip.Entries | Where-Object { $_.Name -eq 'ffmpeg.exe' } | Select-Object -First 1
+        if (-not $exe) { throw 'The archive downloaded, but it did not contain ffmpeg.exe.' }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($exe, $pending)
+      } finally {
+        $zip.Dispose()
+      }
+    }
+  } finally {
+    $stream.Dispose()
+  }
+  if ($actual -ne $expected) {
+    Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+    throw "ffmpeg archive checksum mismatch (expected $expected, got $actual). Deleted the cache; rebuild to download again."
+  }
+  if ($ExeSha256 -and (Get-FileHash -Algorithm SHA256 -LiteralPath $pending).Hash -ne $ExeSha256) {
+    throw 'ffmpeg executable checksum mismatch. Check that the archive and executable pins refer to the same build.'
+  }
+  # Stage on the destination volume so a failed extraction or replacement preserves the old file.
+  if ([IO.File]::Exists($destBin)) {
+    [IO.File]::Replace($pending, $destBin, [NullString]::Value)
+  } else {
+    [IO.File]::Move($pending, $destBin)
+  }
+} finally {
+  [IO.File]::Delete($pending)
+}
 @(
   'Bundled ffmpeg is an LGPL build from BtbN/FFmpeg-Builds (n8.1.x).'
   'Source and licenses: https://github.com/BtbN/FFmpeg-Builds'
   'The OnvifLib.Gui app itself is MIT; this binary is LGPL.'
 ) | Set-Content -LiteralPath (Join-Path $outDir 'README.txt') -Encoding utf8
 
-Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host "ffmpeg ready: $(Join-Path $outDir 'ffmpeg.exe')"
+Write-Host "ffmpeg ready: $destBin"
