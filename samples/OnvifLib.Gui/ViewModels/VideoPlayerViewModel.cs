@@ -17,24 +17,40 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
 {
   private readonly FfmpegVideoSource _source = new();
   private readonly OperationRunner _runner;
+  private readonly Func<string, string, int, int, int, Task> _startDecoder;
   private WriteableBitmap? _bitmap;
   private int _bitmapWidth;
   private int _bitmapHeight;
   private bool _playing;
   private bool _syncingProfiles;
+  private int _lookupGeneration;
+  private Func<string, Task<string?>>? _resolveUri;
 
   public VideoPlayerViewModel(OperationRunner runner)
   {
     _runner = runner;
+    _startDecoder = _source.StartAsync;
     _source.FrameArrived += OnFrameArrived;
     _source.Failed += OnFailed;
     RefreshFfmpegStatus();
   }
 
+  internal VideoPlayerViewModel(OperationRunner runner, Func<string, string, int, int, int, Task> startDecoder)
+    : this(runner) => _startDecoder = startDecoder;
+
   public ObservableCollection<OnvifProfileInfo> Profiles { get; } = [];
 
   /// <summary>Fetches an RTSP URI (credentials already spliced) for the chosen profile token.</summary>
-  public Func<string, Task<string?>>? ResolveUri { get; set; }
+  public Func<string, Task<string?>>? ResolveUri
+  {
+    get => _resolveUri;
+    set
+    {
+      if (ReferenceEquals(_resolveUri, value)) return;
+      _resolveUri = value;
+      InvalidateLookup();
+    }
+  }
 
   [ObservableProperty]
   [NotifyCanExecuteChangedFor(nameof(PlayCommand))]
@@ -55,6 +71,11 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
   [NotifyCanExecuteChangedFor(nameof(StopCommand))]
   private bool _isPlaying;
 
+  [ObservableProperty]
+  [NotifyCanExecuteChangedFor(nameof(PlayCommand))]
+  [NotifyCanExecuteChangedFor(nameof(StopCommand))]
+  private bool _isResolving;
+
   [ObservableProperty] private WriteableBitmap? _frame;
 
   /// <summary>Live tabs show the profile picker; Profile G only plays archive URIs.</summary>
@@ -66,6 +87,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
 
   public void SetProfiles(IEnumerable<OnvifProfileInfo> profiles, OnvifProfileInfo? preferred = null)
   {
+    // Rebinding can reuse the same profile, skipping the generated change callback.
+    InvalidateLookup();
     _syncingProfiles = true;
     Profiles.Clear();
     foreach (var profile in profiles) Profiles.Add(profile);
@@ -75,8 +98,16 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
 
   partial void OnSelectedProfileChanged(OnvifProfileInfo? value)
   {
-    if (_syncingProfiles || value is null || !IsPlaying) return;
-    _ = PlaySelectedAsync();
+    if (_syncingProfiles) return;
+    if (value is null) InvalidateLookup();
+    else if (IsPlaying || IsResolving) _ = PlaySelectedAsync();
+  }
+
+  private void InvalidateLookup()
+  {
+    _lookupGeneration++;
+    if (IsResolving && !IsPlaying) Report("stopped");
+    IsResolving = false;
   }
 
   public void ClearProfiles()
@@ -101,36 +132,46 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
 
   partial void OnCustomFfmpegPathChanged(string value) => RefreshFfmpegStatus();
 
-  [RelayCommand(CanExecute = nameof(CanPlay))]
+  // Stop releases the controls immediately, even while the old camera call is still pending.
+  [RelayCommand(CanExecute = nameof(CanPlay), AllowConcurrentExecutions = true)]
   private Task PlayAsync() => PlaySelectedAsync();
 
-  private bool CanPlay() => SelectedProfile is not null && !IsPlaying;
+  private bool CanPlay() => SelectedProfile is not null && !IsPlaying && !IsResolving;
 
   public async Task PlaySelectedAsync()
   {
-    if (SelectedProfile is null)
+    if (SelectedProfile is not { } profile)
     {
       Report("Select a media profile first", isError: true);
       return;
     }
 
-    if (ResolveUri is null)
+    if (ResolveUri is not { } resolve)
     {
       Report("No camera is selected", isError: true);
       return;
     }
 
+    var generation = ++_lookupGeneration;
+    IsResolving = true;
+    if (!IsPlaying) Report("requesting stream URI…");
     string? uri;
     try
     {
-      uri = await ResolveUri(SelectedProfile.Token).ConfigureAwait(true);
+      uri = await resolve(profile.Token).ConfigureAwait(true);
     }
     catch (Exception ex)
     {
-      Report($"GetStreamUri failed: {ex.Message}", isError: true);
+      if (generation == _lookupGeneration)
+        Report($"GetStreamUri failed: {OnvifError.Describe(ex)}", isError: true);
       return;
     }
+    finally
+    {
+      if (generation == _lookupGeneration) IsResolving = false;
+    }
 
+    if (generation != _lookupGeneration) return;
     if (string.IsNullOrWhiteSpace(uri))
     {
       Report("The camera returned no stream URI for this profile", isError: true);
@@ -163,7 +204,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
 
     try
     {
-      await _source.StartAsync(ffmpeg, uri, width, height, fps).ConfigureAwait(true);
+      await _startDecoder(ffmpeg, uri, width, height, fps).ConfigureAwait(true);
     }
     catch (Exception ex)
     {
@@ -178,10 +219,11 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IAsyncDispo
   [RelayCommand(CanExecute = nameof(CanStop))]
   private Task StopAsync() => StopInternalAsync();
 
-  private bool CanStop() => IsPlaying;
+  private bool CanStop() => IsPlaying || IsResolving;
 
   public Task StopInternalAsync()
   {
+    InvalidateLookup();
     _playing = false;
     _source.Stop();
     IsPlaying = false;

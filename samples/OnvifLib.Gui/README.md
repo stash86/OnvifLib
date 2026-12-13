@@ -135,6 +135,9 @@ camera — defaulting to the **substream** (smallest profile) at 640×360 / 12 f
 HEVC main stream is expensive to decode into raw frames. ffmpeg handles **H.264 and HEVC** (and
 whatever else that build decodes); the GUI does not reimplement codecs.
 
+**Stop** also works while the camera is returning a stream URL. You can press **Play** again
+immediately. If you change the live profile while waiting, the player uses the latest selection.
+
 ffmpeg is located in this order:
 
 1. **Next to the app** — the zips, the MSI and the snap all ship `ffmpeg/ffmpeg` (or `ffmpeg.exe`).

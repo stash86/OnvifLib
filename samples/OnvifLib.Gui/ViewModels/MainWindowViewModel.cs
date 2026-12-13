@@ -214,18 +214,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     var generation = ++_bindGeneration;
     var session = device?.Session;
-    // Other tabs can take time to shut down. Detach archive playback as soon as selection changes.
+    // Detach both players before another tab's shutdown can let an old URI lookup finish.
     if (!ReferenceEquals(Recording.Session, session)) Recording.SetSession(null);
+    await Video.StopInternalAsync();
+    if (generation != _bindGeneration) return;
+    Video.ResolveUri = null;
+    Video.ClearProfiles();
 
     foreach (var tab in Tabs.Where(t => t.IsSessionScoped))
     {
       await tab.ShutdownAsync();
       if (generation != _bindGeneration) return;
     }
-
-    await Video.StopInternalAsync();
-
-    if (generation != _bindGeneration) return;
 
     _binding = true;
     try
@@ -257,11 +257,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
       };
 
       if (AutoPlayLive) await Video.PlaySelectedAsync();
-    }
-    else
-    {
-      Video.ClearProfiles();
-      Video.ResolveUri = null;
     }
   }
 
