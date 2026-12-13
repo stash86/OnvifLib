@@ -44,6 +44,9 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
   <ItemGroup>
+    <!-- WCF brings in Microsoft.IdentityModel.Tokens 8.23.0, which requests 10.0.2.
+         Remove this reference when the dependency chain requires a version patched for CVE-2026-128145. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.*" />
     <PackageReference Include="System.ServiceModel.Duplex" Version="6.0.*" />
     <PackageReference Include="System.ServiceModel.Federation" Version="10.*" />
