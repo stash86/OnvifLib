@@ -228,6 +228,22 @@ In VS Code, press **F5** and pick a configuration. In Visual Studio, set either 
 > `System.ServiceModel.*` builds channels, serializers and proxies by reflection with no trim
 > annotations — a trimmed build launches and then fails on the first SOAP call.
 
+## Running tests
+
+Run `dotnet test OnvifLib.sln --configuration Release` with the .NET 10 SDK.
+If VSTest reports a missing `VSTEST_ARTIFACTS_DIRECTORY` in a sandbox or container,
+give the SDK a writable base directory before starting the command. The SDK creates
+a private subdirectory for each run. [Microsoft’s VSTest guidance](https://learn.microsoft.com/en-us/dotnet/core/compatibility/containers/11/vstest-artifacts-base-directory)
+
+```powershell
+$env:VSTEST_ARTIFACTS_BASE_DIRECTORY = [IO.Path]::GetTempPath()
+dotnet test OnvifLib.sln --configuration Release
+```
+
+```bash
+VSTEST_ARTIFACTS_BASE_DIRECTORY=/tmp dotnet test OnvifLib.sln --configuration Release
+```
+
 ## Releasing the library
 
 A push to `main` only builds. To publish to nuget.org, bump `<Version>` in

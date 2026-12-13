@@ -49,6 +49,9 @@ jobs:
     - name: Build
       run: dotnet build OnvifLib.sln --configuration Release --no-restore -p:ContinuousIntegrationBuild=true
     - name: Test
+      env:
+        # The .NET SDK creates a private session directory here before loading the test project.
+        VSTEST_ARTIFACTS_BASE_DIRECTORY: ${{ runner.temp }}
       run: dotnet test OnvifLib.sln --configuration Release --no-build --verbosity normal
     - name: Pack
       run: dotnet pack OnvifLib.csproj --configuration Release --no-build
