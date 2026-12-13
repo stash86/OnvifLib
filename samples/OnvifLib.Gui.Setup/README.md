@@ -30,7 +30,11 @@ dotnet build samples/OnvifLib.Gui.Setup/OnvifLib.Gui.Setup.wixproj `
 The MSI is `samples/OnvifLib.Gui.Setup/bin/Release/OnvifLib.Gui.msi`.
 ffmpeg is required: the build fails rather than ship a player that cannot play.
 With the default publish directory, the build caches the verified ZIP under
-`artifacts/ffmpeg-cache/` for reuse.
+`artifacts/ffmpeg-cache/` for reuse. If the transfer stops, rerun the publish
+or MSI build with the same archive SHA-256 to resume from the saved `.part`
+file. If the server rejects the byte range or the resumed ZIP fails verification,
+the bundler retries once from the beginning. It replaces the cached ZIP only
+after the download matches the pinned SHA-256.
 
 For a custom archive, set `FfmpegWinX64Url` and `FfmpegWinX64Sha256` together.
 Set `FfmpegWinX64ExeSha256` to the hash of its extracted `ffmpeg.exe` to let

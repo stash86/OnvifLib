@@ -23,6 +23,58 @@ try {
   $pins = $archivePins + "-p:FfmpegWinX64ExeSha256=$exeSha"
   $out = $publish.Replace('\', '/') + '/'
 
+  # A fresh download of this fixture fails the pin. Only resuming at the saved offset
+  # produces the original ZIP, so this checks real curl continuation without a network.
+  $bytes = [IO.File]::ReadAllBytes($zip)
+  $prefix = [byte[]]$bytes[0..31]
+  $resumeSource = Join-Path $scratch 'tail.zip'
+  $bytes[0] = 0
+  [IO.File]::WriteAllBytes($resumeSource, $bytes)
+  $resumeUrl = ([uri]$resumeSource).AbsoluteUri
+  $null = New-Item -ItemType Directory -Path (Split-Path $cache)
+  $partial = "$cache.$($archiveSha.ToLowerInvariant()).part"
+  $missingUrl = ([uri](Join-Path $scratch 'missing.zip')).AbsoluteUri
+
+  # Older builds saved the interrupted transfer under the final cache name.
+  [IO.File]::WriteAllBytes($cache, $prefix)
+  $prefixHash = (Get-FileHash -LiteralPath $cache).Hash
+  Set-Content -LiteralPath $sidecar -Value 'previous output'
+  $previousSha = (Get-FileHash -LiteralPath $sidecar).Hash
+  try {
+    & $bundler -DestinationDir $publish -Url $missingUrl -Sha256 $archiveSha -ExeSha256 $exeSha
+    throw 'An interrupted download must fail the build.'
+  } catch {
+    if ($_.Exception.Message -notlike '*curl failed to download ffmpeg*') { throw }
+  }
+  if ((Get-FileHash -LiteralPath $partial).Hash -ne $prefixHash -or
+      (Get-FileHash -LiteralPath $sidecar).Hash -ne $previousSha) {
+    throw 'A failed transfer must preserve the partial download and installed executable.'
+  }
+
+  # The saved partial must take precedence over an older cached ZIP.
+  Set-Content -LiteralPath $cache -Value 'unrelated cached data'
+  & $bundler -DestinationDir $publish -Url $resumeUrl -Sha256 $archiveSha -ExeSha256 $exeSha
+  if ((Get-FileHash -LiteralPath $cache).Hash -ne $archiveSha -or
+      (Get-FileHash -LiteralPath $sidecar).Hash -ne $exeSha -or (Test-Path -LiteralPath $partial)) {
+    throw 'A resumed download must publish the verified ZIP and executable.'
+  }
+
+  # Interrupted after verification but before the atomic rename.
+  Move-Item -LiteralPath $cache -Destination $partial
+  & $bundler -DestinationDir $publish -Url $missingUrl -Sha256 $archiveSha
+  if ((Get-FileHash -LiteralPath $cache).Hash -ne $archiveSha) { throw 'A completed transfer must work offline.' }
+
+  # A bad prefix yields a checksum mismatch. An oversized one cannot be resumed by curl.
+  foreach ($size in @(32, ($bytes.Length + 1))) {
+    Remove-Item -LiteralPath $cache
+    [IO.File]::WriteAllBytes($partial, [byte[]]::new($size))
+    & $bundler -DestinationDir $publish -Url $url -Sha256 $archiveSha
+    if ((Get-FileHash -LiteralPath $cache).Hash -ne $archiveSha) {
+      throw 'A corrupt or oversized partial must be replaced by a clean download.'
+    }
+  }
+
+  Remove-Item -LiteralPath $cache
   # Exercise both real entry points, including their target conditions and argument quoting.
   Set-Content -LiteralPath $sidecar -Value 'old publish'
   dotnet msbuild "$samples\OnvifLib.Gui\OnvifLib.Gui.csproj" -nologo -t:BundleFfmpegAfterPublish `
@@ -55,6 +107,8 @@ try {
   if (Test-Path -LiteralPath $cache) { throw 'A matching published executable should work without an archive.' }
 
   $wrongSha = '0' * 64
+  [IO.File]::WriteAllBytes($partial, $prefix)
+  Copy-Item -LiteralPath $zip -Destination $cache
   foreach ($invalid in @(
     @{ archive = $wrongSha; exe = ''; error = 'archive checksum mismatch' }
     @{ archive = $archiveSha; exe = $wrongSha; error = 'executable checksum mismatch' }
@@ -67,8 +121,11 @@ try {
     } catch {
       if ($_.Exception.Message -notlike "*$($invalid.error)*") { throw }
     }
-    if ((Get-FileHash -LiteralPath $sidecar).Hash -ne $previousSha) {
-      throw 'A checksum failure must preserve the previous executable.'
+    if ((Get-FileHash -LiteralPath $sidecar).Hash -ne $previousSha -or
+        (Get-FileHash -LiteralPath $cache).Hash -ne $archiveSha -or
+        (Get-FileHash -LiteralPath $partial).Hash -ne $prefixHash -or
+        (Test-Path -LiteralPath "$cache.$wrongSha.part")) {
+      throw 'A checksum failure must preserve the previous executable, verified ZIP and other downloads.'
     }
   }
 } finally {
