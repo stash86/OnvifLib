@@ -12,6 +12,7 @@ public class SoapLogRedactionTests
   private static readonly XNamespace Device = "http://www.onvif.org/ver10/device/wsdl";
   private static readonly XNamespace Schema = "http://www.onvif.org/ver10/schema";
   private static readonly MessageVersion Version = MessageVersion.Soap12WSAddressing10;
+  private const string FaultAction = "urn:onvif:test:fault";
   private const string Password = "dummy-account-secret";
   private const string EncodedPassword = "ZHVtbXktYWNjb3VudC1zZWNyZXQ=";
 
@@ -83,16 +84,16 @@ public class SoapLogRedactionTests
   public void FaultsKeepTheirCodeButNeverLogEchoedSecretsFromTheReasonOrDetail(bool soap11)
   {
     var logger = new CaptureLog();
-    var reason = new FaultReason("The camera rejected " + Password);
-    var code = FaultCode.CreateSenderFaultCode("InvalidArgVal", "http://www.onvif.org/ver10/error");
-    var fault = MessageFault.CreateFault(code, reason, EncodedPassword);
-    using var original = Message.CreateMessage(soap11 ? MessageVersion.Soap11 : Version, fault, "urn:onvif:test:fault");
+    const string reason = "The camera rejected " + Password;
+    var code = FaultCode.CreateSenderFaultCode(new FaultCode("InvalidArgVal", "http://www.onvif.org/ver10/error"));
+    using var original = Message.CreateMessage(soap11 ? MessageVersion.Soap11 : Version, code, reason, EncodedPassword, FaultAction);
     var reply = original;
     new CustomMessageInspector(logger).AfterReceiveReply(ref reply, new object());
     using (reply)
     {
       var received = MessageFault.CreateFault(reply, 8192);
-      Assert.Equal(reason.ToString(), received.Reason.ToString());
+      Assert.Equal("InvalidArgVal", soap11 ? received.Code.Name : received.Code.SubCode?.Name);
+      Assert.Equal(reason, received.Reason.ToString());
       Assert.Equal(EncodedPassword, received.GetDetail<string>());
       var capture = Assert.Single(logger.Messages);
       Assert.Equal("error", capture.Level);
@@ -106,9 +107,8 @@ public class SoapLogRedactionTests
   public void UnknownFaultSubcodeCannotCarryAPasswordIntoTheErrorLog()
   {
     var logger = new CaptureLog();
-    var code = FaultCode.CreateSenderFaultCode(Password, "urn:example:vendor");
-    var fault = MessageFault.CreateFault(code, "The request was refused");
-    using var original = Message.CreateMessage(Version, fault, "urn:onvif:test:fault");
+    var code = FaultCode.CreateSenderFaultCode(new FaultCode(Password, "urn:example:vendor"));
+    using var original = Message.CreateMessage(Version, code, "The request was refused", FaultAction);
     var reply = original;
     new CustomMessageInspector(logger).AfterReceiveReply(ref reply, new object());
     using (reply)
@@ -134,8 +134,8 @@ public class SoapLogRedactionTests
     var correlation = inspector.BeforeSendRequest(ref request, null!);
     using (request)
     {
-      var code = FaultCode.CreateSenderFaultCode(vendorCode, "urn:example:vendor");
-      using var incoming = Message.CreateMessage(Version, MessageFault.CreateFault(code, Password), "urn:onvif:test:fault");
+      var code = FaultCode.CreateSenderFaultCode(new FaultCode(vendorCode, "urn:example:vendor"));
+      using var incoming = Message.CreateMessage(Version, code, Password, FaultAction);
       var reply = incoming;
       inspector.AfterReceiveReply(ref reply, correlation);
       using (reply)

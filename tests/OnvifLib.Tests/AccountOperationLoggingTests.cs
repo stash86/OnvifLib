@@ -11,12 +11,17 @@ public class AccountOperationLoggingTests
   private static readonly string Encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(Dummy));
   private readonly UiLogger _logger = new();
 
+  private static FaultException SenderFault(string name, string ns, string reason)
+  {
+    var code = FaultCode.CreateSenderFaultCode(new FaultCode(name, ns));
+    return new FaultException(new FaultReason(reason), code, "urn:onvif:test:fault");
+  }
+
   [Fact]
   public void LibraryLogKeepsTheNestedFaultCodeAndStackWithoutEchoingAnyBranch()
   {
-    var code = FaultCode.CreateSenderFaultCode("InvalidArgVal", "http://www.onvif.org/ver10/error");
-    void Fail() => throw new AggregateException(Encoded,
-      new TimeoutException(Dummy), new FaultException(new FaultReason(Dummy), code));
+    var fault = SenderFault("InvalidArgVal", "http://www.onvif.org/ver10/error", Dummy);
+    void Fail() => throw new AggregateException(Encoded, new TimeoutException(Dummy), fault);
     var failure = Assert.Throws<AggregateException>(Fail);
 
     var log = OnvifErrors.Describe(failure);
@@ -58,9 +63,8 @@ public class AccountOperationLoggingTests
   public async Task WrappedFaultKeepsItsCodeWithoutLoggingTheReasonOrTheWrapper(bool containsCredentials)
   {
     var runner = new OperationRunner(_logger);
-    var code = FaultCode.CreateSenderFaultCode("PasswordTooWeak", "http://www.onvif.org/ver10/error");
-    Assert.False(await runner.RunAsync("Test operation", () => throw new CommunicationException(Encoded,
-      new FaultException(new FaultReason(Dummy), code)), containsCredentials));
+    var fault = SenderFault("PasswordTooWeak", "http://www.onvif.org/ver10/error", Dummy);
+    Assert.False(await runner.RunAsync("Test operation", () => throw new CommunicationException(Encoded, fault), containsCredentials));
 
     await CapturedFailure(runner);
     Assert.Contains("PasswordTooWeak", runner.Status);
@@ -81,8 +85,8 @@ public class AccountOperationLoggingTests
   public async Task UnknownFaultCodeCannotEchoACredentialInAccountDiagnostics()
   {
     var runner = new OperationRunner(_logger);
-    var code = FaultCode.CreateSenderFaultCode(Dummy, "urn:example:vendor");
-    Assert.False(await runner.RunAsync("CreateUser", () => throw new FaultException(new FaultReason(Encoded), code), containsCredentials: true));
+    var fault = SenderFault(Dummy, "urn:example:vendor", Encoded);
+    Assert.False(await runner.RunAsync("CreateUser", () => throw fault, containsCredentials: true));
 
     Assert.Contains("SOAP fault", await CapturedFailure(runner));
   }
