@@ -40,7 +40,7 @@ public static class OnvifError
         // wildly different ways, and the common one — an HTTP 400 whose body says "Not
         // Authorized" — arrives as a ProtocolException, which would otherwise be described as a
         // generic communication error and read like a network problem.
-        case { } when LooksLikeAuthFailure(e.Message):
+        case var _ when LooksLikeAuthFailure(e.Message):
           return "not authorized — check the user name and password";
 
         case EndpointNotFoundException:

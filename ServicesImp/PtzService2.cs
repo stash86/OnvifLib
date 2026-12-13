@@ -123,8 +123,15 @@ namespace OnvifLib
             space.YRange?.Min ?? 0f, space.YRange?.Max ?? 0f);
     }
 
+    /// <summary>Moves the camera to an absolute pan, tilt and zoom position.</summary>
+    /// <param name="profileToken">The media profile token associated with the PTZ configuration.</param>
+    /// <param name="panTiltX">Target pan coordinate in the selected position space.</param>
+    /// <param name="panTiltY">Target tilt coordinate in the selected position space.</param>
+    /// <param name="zoom">Target position in the camera's default zoom space. Defaults to zero.</param>
+    /// <param name="speedPanTilt">Speed applied to both pan and tilt in the camera's speed space.</param>
+    /// <param name="speedZoom">Zoom speed in the camera's zoom speed space.</param>
     /// <param name="space">
-    /// The coordinate space to command in. Null leaves the attribute off the wire, so the camera
+    /// The pan/tilt position space URI. Null leaves the attribute off the wire, so the camera
     /// applies its own DefaultAbsolutePantTiltPositionSpace -- which is what every caller of this
     /// library has always relied on, and stays the default here for that reason. Name one when the
     /// camera's default is not the space the values are in.
@@ -167,8 +174,16 @@ namespace OnvifLib
 
       await _ptzClient.ContinuousMoveAsync(profileToken, velocity, timeout);
     }
+
+    /// <summary>Moves the camera by offsets from its current pan, tilt and zoom position.</summary>
+    /// <param name="profileToken">The media profile token associated with the PTZ configuration.</param>
+    /// <param name="panTiltX">Pan offset in the selected translation space.</param>
+    /// <param name="panTiltY">Tilt offset in the selected translation space.</param>
+    /// <param name="zoom">Offset in the camera's default zoom translation space. Zero keeps the current zoom.</param>
+    /// <param name="speedPanTilt">Speed applied to both pan and tilt in the camera's speed space.</param>
+    /// <param name="speedZoom">Zoom speed in the camera's zoom speed space.</param>
     /// <param name="space">
-    /// The translation space to command in. Null leaves the attribute off the wire and the camera
+    /// The pan/tilt translation space URI. Null leaves the attribute off the wire and the camera
     /// applies its own default -- see <see cref="AbsoluteMoveAsync"/>.
     /// </param>
     public async Task RelativeMoveAsync(
